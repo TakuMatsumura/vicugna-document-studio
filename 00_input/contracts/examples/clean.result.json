@@ -1,0 +1,11 @@
+{
+  "contractVersion": "1.0.0",
+  "requestId": "demo-clean",
+  "inputSetSha256": "5cccba552660a72fb08139b0a5b25d4de7a7f8a9ca4fb1d6a8e2c59968c195ab",
+  "rulesSha256": "179e17fafcc1ce2340255d1fac6b00211d2672693fc2251b372f6d203a41b964",
+  "engineVersion": "0.0.0-example",
+  "status": "clean",
+  "checkedCount": 1,
+  "findings": [],
+  "unverified": []
+}

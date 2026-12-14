@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DocumentView",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0.0"
+    },
+    "documentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "viewId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fieldId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string"
+          },
+          "startByte": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endByte": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fieldId",
+          "label",
+          "text",
+          "startByte",
+          "endByte",
+          "editable"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "readOnlyReason": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "contractVersion",
+    "documentId",
+    "sourceSha256",
+    "viewId",
+    "fields"
+  ],
+  "additionalProperties": false
+}

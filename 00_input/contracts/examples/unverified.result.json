@@ -1,0 +1,27 @@
+{
+  "contractVersion": "1.0.0",
+  "requestId": "demo-unverified",
+  "inputSetSha256": "970eb24fa8e5140a5b2bd0dfc6038f8edc9e99ced055d017e89d9a77e390830b",
+  "rulesSha256": "179e17fafcc1ce2340255d1fac6b00211d2672693fc2251b372f6d203a41b964",
+  "engineVersion": "0.0.0-example",
+  "status": "unverified",
+  "checkedCount": 1,
+  "findings": [
+    {
+      "documentId": "sample-01",
+      "code": "DOC001",
+      "message": "未記入の印が残っています。",
+      "location": {
+        "kind": "utf8-range",
+        "startByte": 12,
+        "endByte": 27
+      }
+    }
+  ],
+  "unverified": [
+    {
+      "documentId": "unavailable-02",
+      "reason": "reader-unavailable"
+    }
+  ]
+}

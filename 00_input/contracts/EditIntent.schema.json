@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EditIntent",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0.0"
+    },
+    "documentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "viewId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fieldId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "oldValueSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "newValue": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "documentId",
+    "sourceSha256",
+    "viewId",
+    "fieldId",
+    "oldValueSha256",
+    "newValue"
+  ],
+  "additionalProperties": false
+}

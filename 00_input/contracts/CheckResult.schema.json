@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckResult",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0.0"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inputSetSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "rulesSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "engineVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "clean",
+        "findings",
+        "unverified",
+        "failed"
+      ]
+    },
+    "checkedCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "utf8-range",
+                  "paragraph",
+                  "page",
+                  "file"
+                ]
+              },
+              "startByte": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "endByte": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "properties": {
+                  "kind": {
+                    "const": "utf8-range"
+                  }
+                },
+                "required": [
+                  "startByte",
+                  "endByte"
+                ]
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "paragraph",
+                      "page"
+                    ]
+                  }
+                },
+                "required": [
+                  "number"
+                ]
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "file"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "documentId",
+          "code",
+          "message",
+          "location"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "unverified": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "documentId",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "error": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "contractVersion",
+    "requestId",
+    "inputSetSha256",
+    "rulesSha256",
+    "engineVersion",
+    "status",
+    "checkedCount",
+    "findings",
+    "unverified"
+  ],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "clean"
+        },
+        "checkedCount": {
+          "minimum": 1
+        },
+        "findings": {
+          "maxItems": 0
+        },
+        "unverified": {
+          "maxItems": 0
+        }
+      },
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "findings"
+        },
+        "checkedCount": {
+          "minimum": 1
+        },
+        "findings": {
+          "minItems": 1
+        },
+        "unverified": {
+          "maxItems": 0
+        }
+      },
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "unverified"
+        },
+        "unverified": {
+          "minItems": 1
+        }
+      },
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "failed"
+        }
+      },
+      "required": [
+        "error"
+      ]
+    }
+  ]
+}

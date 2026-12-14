@@ -1,0 +1,16 @@
+{
+  "contractVersion": "1.0.0",
+  "documentId": "sample-01",
+  "sourceSha256": "b2e4619766050fd33073ced8aa4f64cfbd057916505a7bc25905d6f7a4aba1b7",
+  "viewId": "review-01",
+  "fields": [
+    {
+      "fieldId": "cancel",
+      "label": "取消条件",
+      "text": "申請を取り消せる。",
+      "startByte": 19,
+      "endByte": 46,
+      "editable": true
+    }
+  ]
+}

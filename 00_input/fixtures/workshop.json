@@ -1,0 +1,47 @@
+{
+  "purpose": "架空の研修会。テスト専用の期待値であり外部APIの定義には使わない。JSONの文字列を復号し、UTF-8のバイト列として比較する。",
+  "before": "\ufeff# 研修会 🎫\r\n\r\n<!-- staff-only: 照合番号 D-483 -->\r\n\r\n| ID | 会場 | 登録期限 |\r\n| --- | --- | --- |\r\n| EVT-07 | Cafe\u0301ホール | 2027年4月10日 |\r\n| EVT-08 | 研修室 | 2027年4月10日 |\r\n",
+  "edit": {
+    "row": "EVT-07",
+    "column": "登録期限",
+    "initial": "2027年4月10日",
+    "replacement": "2027年4月12日"
+  },
+  "expected": {
+    "after": "\ufeff# 研修会 🎫\r\n\r\n<!-- staff-only: 照合番号 D-483 -->\r\n\r\n| ID | 会場 | 登録期限 |\r\n| --- | --- | --- |\r\n| EVT-07 | Cafe\u0301ホール | 2027年4月12日 |\r\n| EVT-08 | 研修室 | 2027年4月10日 |\r\n",
+    "prefixBytes": 148,
+    "initialBytes": 16,
+    "beforeSha256": "4d349b113b48f1548207698c143fe71018f5a712543b73811c8dc6557a9db52e",
+    "afterSha256": "58a6ac2481e6ab864373f86423c102a04f80e6ca704d5a33e5fad0f26932551d"
+  },
+  "external": "\ufeff# 研修会 🎫\r\n\r\n<!-- staff-only: 照合番号 D-483 -->\r\n\r\n| ID | 会場 | 登録期限 |\r\n| --- | --- | --- |\r\n| EVT-07 | Cafe\u0301ホール | 2027年4月18日 |\r\n| EVT-08 | 研修室 | 2027年4月10日 |\r\n",
+  "review": [
+    {
+      "row": "EVT-07",
+      "column": "登録期限",
+      "suggestion": "2027年4月12日",
+      "decision": "採用"
+    },
+    {
+      "row": "EVT-08",
+      "column": "登録期限",
+      "suggestion": "2027年4月14日",
+      "decision": "保留"
+    }
+  ],
+  "export": {
+    "mustInclude": [
+      "研修会",
+      "EVT-07",
+      "2027年4月12日",
+      "EVT-08",
+      "2027年4月10日"
+    ],
+    "mustExclude": [
+      "staff-only",
+      "D-483",
+      "2027年4月18日",
+      "2027年4月14日"
+    ]
+  }
+}

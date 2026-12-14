@@ -1,0 +1,9 @@
+{
+  "contractVersion": "1.0.0",
+  "documentId": "sample-01",
+  "sourceSha256": "b2e4619766050fd33073ced8aa4f64cfbd057916505a7bc25905d6f7a4aba1b7",
+  "viewId": "review-01",
+  "fieldId": "cancel",
+  "oldValueSha256": "4b56334024155946d55c76d8282fc244671358b09069ea9afa1838c6ec73dd06",
+  "newValue": "承認前の申請を取り消せる。"
+}

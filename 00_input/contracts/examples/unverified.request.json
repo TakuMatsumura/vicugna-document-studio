@@ -1,0 +1,27 @@
+{
+  "contractVersion": "1.0.0",
+  "requestId": "demo-unverified",
+  "inputSetSha256": "970eb24fa8e5140a5b2bd0dfc6038f8edc9e99ced055d017e89d9a77e390830b",
+  "rulesSha256": "179e17fafcc1ce2340255d1fac6b00211d2672693fc2251b372f6d203a41b964",
+  "inputs": [
+    {
+      "documentId": "sample-01",
+      "format": "markdown",
+      "text": "担当者は【要記入】です。",
+      "sourceSha256": "4253acfbbbc1fe5e1d3fa00445e048084f0768bb16c42227d55c23e8f2c34f7a"
+    },
+    {
+      "documentId": "unavailable-02",
+      "format": "pdf",
+      "inputRef": "fixture-no-reader",
+      "sourceSha256": "ba691ba042bcedd9a61a36f5969026bc95859dccdc7e47f24e6bce35673baf2f"
+    }
+  ],
+  "rules": [
+    {
+      "code": "DOC001",
+      "kind": "missing-marker",
+      "literal": "【要記入】"
+    }
+  ]
+}

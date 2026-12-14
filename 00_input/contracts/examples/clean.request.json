@@ -1,0 +1,21 @@
+{
+  "contractVersion": "1.0.0",
+  "requestId": "demo-clean",
+  "inputSetSha256": "5cccba552660a72fb08139b0a5b25d4de7a7f8a9ca4fb1d6a8e2c59968c195ab",
+  "rulesSha256": "179e17fafcc1ce2340255d1fac6b00211d2672693fc2251b372f6d203a41b964",
+  "inputs": [
+    {
+      "documentId": "sample-01",
+      "format": "markdown",
+      "text": "担当者は開発部です。",
+      "sourceSha256": "bc998e96de3157c3f31039b6fea6a4e5f4359ce367da8978a016eddf42c70754"
+    }
+  ],
+  "rules": [
+    {
+      "code": "DOC001",
+      "kind": "missing-marker",
+      "literal": "【要記入】"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+﻿作業ID,リポジトリ,期間,目標版,作業名,依存作業ID,人日（概算）,完了条件,計画上の状態
+S01,vicugna-document-studio,W1–2,v0.1,編集部品の契約,,4,日本語入力、位置、差分の往復と同梱方式を確認,計画
+S02,vicugna-document-studio,W3–4,v0.1,編集画面,S01,5,1欄の変更・取消・原文差分を同じ部品で示す,計画
+S07,vicugna-document-studio,W5–6,v0.1,提案の比較,S02,4,変更項目の個別採否と人の修正を表示,計画
+S03,vicugna-document-studio,W9–10,v0.1,閲覧部品,S02,3,見出し・横長表・原文の切替で選択行を維持,計画
+S04,vicugna-document-studio,W11–12,v0.1,差分比較,S02,3,元版、自分の案、外部更新版を並べて比較,計画
+S05,vicugna-document-studio,W19–22,v0.2,汎用Studio,S03・S04,16,単体起動、HTML・Word・PDFを2様式で確認,計画
+S06,vicugna-document-studio,W23–26,v0.2,照合画面,S05・P04,5,原稿と出力後の位置をそれぞれ開ける,計画
