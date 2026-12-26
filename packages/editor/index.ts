@@ -211,3 +211,93 @@ export function mountEditor(
   mounted.set(textarea, handle)
   return handle
 }
+
+export type ProposalItem = Readonly<{
+  proposalId: string
+  itemId: string
+  fieldId: string
+  newValue: string
+}>
+const reviewStatuses = {
+  accept: 'accepted',
+  revise: 'accepted',
+  hold: 'held',
+  reject: 'rejected',
+  retry: 'retry',
+} as const
+export type ReviewChoice = Pick<ProposalItem, 'proposalId' | 'itemId'> & Readonly<{
+  action: keyof typeof reviewStatuses
+  newValue?: string
+  reason?: string
+  actor?: string
+  at?: string
+  eventId?: string
+}>
+export type ProposalReview = Readonly<{
+  status: 'pending' | (typeof reviewStatuses)[ReviewChoice['action']]
+  original: string
+  choice?: ReviewChoice
+  finalValue?: string
+  revised: boolean
+}>
+
+const sameItem = (a: ReviewChoice, b: Pick<ProposalItem, 'proposalId' | 'itemId'>) =>
+  a.proposalId === b.proposalId && a.itemId === b.itemId
+const sameChoice = (a: ReviewChoice, b: ReviewChoice) =>
+  sameItem(a, b) && a.action === b.action && a.newValue === b.newValue &&
+  a.reason === b.reason && a.actor === b.actor
+
+function checkChoice(choice: ReviewChoice) {
+  if (!choice || typeof choice.action !== 'string' || !Object.hasOwn(reviewStatuses, choice.action))
+    throw Error('不明な選択です。')
+  if (choice.action === 'revise' ? !validString(choice.newValue) : choice.newValue !== undefined)
+    throw Error('修正採用時だけ修正文を指定してください。')
+  if (choice.reason !== undefined && !validString(choice.reason)) throw Error('理由を確認してください。')
+  if (choice.eventId !== undefined && !nonempty(choice.eventId)) throw Error('操作IDを確認してください。')
+}
+
+/** Project one immutable proposal and its latest decision. No edits or persistence. */
+export function proposalReview(item: ProposalItem, history: readonly ReviewChoice[]): ProposalReview {
+  if (!item || !nonempty(item.proposalId) || !nonempty(item.itemId) ||
+      !nonempty(item.fieldId) || !validString(item.newValue))
+    throw Error('提案項目を確認してください。')
+  const original = item.newValue
+  for (let i = history.length - 1; i >= 0; i--) {
+    const choice = history[i]
+    if (!sameItem(choice, item)) continue
+    checkChoice(choice)
+    const status = reviewStatuses[choice.action]
+    const revised = choice.action === 'revise'
+    return {
+      original, choice: { ...choice }, status, revised,
+      finalValue: status === 'accepted' ? (revised ? choice.newValue : original) : undefined,
+    }
+  }
+  return { original, status: 'pending', revised: false }
+}
+
+/** Evaluate a host-authorized decision within one version of the proposal set.
+ * Append the choice only on changed=true. The host checks source, evidence and actor. */
+export function reviewDecision(
+  items: readonly ProposalItem[], history: readonly ReviewChoice[], choice: ReviewChoice,
+): ProposalReview & { changed: boolean } {
+  checkChoice(choice)
+  const targets = items.filter(item => sameItem(choice, item))
+  if (targets.length !== 1) throw Error('提案項目が見つからないか重複しています。')
+  const item = targets[0]
+  const previous = proposalReview(item, history)
+  // An event ID also catches a delayed retry after a later human decision.
+  if (choice.eventId !== undefined) {
+    const replay = history.find(old => old.eventId === choice.eventId)
+    if (replay) {
+      if (!sameChoice(replay, choice)) throw Error('操作IDがほかの判断と重複しています。')
+      return { ...previous, changed: false }
+    }
+  }
+  if (previous.choice && sameChoice(previous.choice, choice)) return { ...previous, changed: false }
+  const next = proposalReview(item, [choice])
+  if (next.status === 'accepted' && items.some(other =>
+    other !== item && other.fieldId === item.fieldId && proposalReview(other, history).status === 'accepted'
+  )) throw Error('この欄には別の採用案があります。先に採否を見直してください。')
+  return { ...next, changed: true }
+}

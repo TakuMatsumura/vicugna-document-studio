@@ -131,3 +131,86 @@ test('実 CLI で Word の版と根拠位置を確認。画像 PDF は未検証'
   await expect(page.locator('.status')).toHaveText('原稿と一致')
   expect(readFileSync(path).equals(original)).toBe(true)
 })
+
+const layouts = ['一覧表', '行ごとに縦並び'] as const
+const formats = { html: 'HTML', docx: 'Word', pdf: '印刷・PDF' } as const
+type Format = keyof typeof formats
+
+async function exportCopy(page: Page, text: string, format: Format, layout: string) {
+  await open(page, text)
+  await click(page, '書き出し')
+  await click(page, formats[format])
+  await page.getByRole('radio', { name: layout }).check()
+  if (format === 'pdf') {
+    // Let Chromium print the actual Studio page, including beforeprint and afterprint.
+    await page.evaluate(() => {
+      window.print = () => document.body.setAttribute('data-print-request', 'ready')
+    })
+    await click(page, '印刷画面を開く')
+    await expect(page.locator('body')).toHaveAttribute('data-print-request', 'ready')
+    return page.pdf({ format: 'A4', tagged: true })
+  }
+  const pending = page.waitForEvent('download')
+  await click(page, 'コピーをダウンロード')
+  return readFileSync(await (await pending).path())
+}
+
+async function compareFile(page: Page, format: Format, buffer: Buffer) {
+  await page.locator('dialog input[type=file]').setInputFiles({
+    name: '研修会.' + format,
+    mimeType: 'application/octet-stream',
+    buffer,
+  })
+  await expect(page.locator('dialog input[type=file]')).toHaveValue('')
+  await expect(page.locator('.proof-row')).toHaveCount(0)
+  await click(page, '選んだファイルを照合')
+  await expect(page.locator('.proof-row')).toHaveCount(2, { timeout: 27000 })
+}
+
+for (const format of ['html', 'docx', 'pdf'] as const) {
+  for (const layout of layouts) {
+    test(`S06 ${formats[format]}・${layout} の同一版と変更版を実 CLI で照合する`, async ({ page }) => {
+      test.setTimeout(80000)
+      const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf8'))
+      const changed = await exportCopy(page, fixture.external, format, layout)
+      const same = await exportCopy(page, fixture.expected.after, format, layout)
+      await click(page, 'Proof で検査')
+      const rows = page.locator('.proof-row')
+      await compareFile(page, format, same)
+      await expect(rows.locator('strong')).toHaveText(['EVT-07　一致', 'EVT-08　一致'])
+      const version = await page.locator('.proof-results p').first().innerText()
+      await compareFile(page, format, changed)
+      await expect(rows.locator('strong')).toHaveText(['EVT-07　差異あり', 'EVT-08　一致'])
+      await expect(page.locator('.proof-results p').first()).not.toHaveText(version)
+      await expect(rows.first()).toContainText('2027年4月12日')
+      await expect(rows.last()).toContainText('2027年4月10日')
+      await rows.first().locator('summary').click()
+      const table = layout === '一覧表'
+      const position = format === 'pdf'
+        ? `1 ページ・${table ? 3 : 4} 行目`
+        : table ? '表 1・2 行目・3 列目' : '第 4 段落'
+      await expect(rows.first().locator('.proof-cell')).toContainText(position)
+      await expect(rows.first().locator('mark')).toHaveText('2027年4月18日')
+      await click(page, '原文の 7 行目を確認')
+      await expect(page.locator('.source .current')).toContainText('2027年4月12日')
+      await expect(page.locator('.status')).toHaveText('原稿と一致')
+    })
+  }
+}
+
+test('S06 縦並びの重複 ID は候補を両方表示し、隠された値やスクリプトは未検証にする', async ({ page }) => {
+  const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf8'))
+  const html = (await exportCopy(page, fixture.expected.after, 'html', layouts[1])).toString()
+  await click(page, 'Proof で検査')
+  const first = html.slice(html.indexOf('<h3>'), html.lastIndexOf('<h3>'))
+  const duplicate = first.replace('2027年4月12日', '2027年4月18日')
+  await compareFile(page, 'html', Buffer.from(html.replace(first, first + duplicate)))
+  const rows = page.locator('.proof-row')
+  await expect(rows.locator('strong')).toHaveText(['EVT-07　未検証', 'EVT-08　一致'])
+  await rows.first().locator('summary').click()
+  await expect(rows.first().locator('mark')).toHaveText(['2027年4月12日', '2027年4月18日'])
+  for (const replacement of ['<p hidden>', '<script>alert(0)</script><p>']) {
+    await compareFile(page, 'html', Buffer.from(html.replace('<p>登録期限', replacement + '登録期限')))
+    await expect(rows.locator('strong')).toHaveText(['EVT-07　未検証', 'EVT-08　未検証'])
+  }
+})

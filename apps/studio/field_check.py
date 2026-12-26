@@ -33,7 +33,7 @@ def inspect(data, path):
     validate_request(request)
     process = subprocess.run(
         ["vicugna-proof", "check", "--stdin", "--input", f"copy={path}"],
-        input=json.dumps(request, ensure_ascii=False).encode(), timeout=9,
+        input=json.dumps(request, ensure_ascii=False).encode(), timeout=22 if sys.platform == "win32" else 9,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
     )
     result = json.loads(process.stdout)
@@ -47,7 +47,11 @@ def inspect(data, path):
         for item in result[group]:
             row = data["rows"][int(item["code"])]
             if group == "unverified":
-                rows.append({"id": row["id"], "status": group, "reason": item["reason"]})
+                rows.append({
+                    "id": row["id"], "status": group, "reason": item["reason"],
+                    "line": row["line"], "reference": row["value"],
+                    "candidates": item["candidates"] if item["side"] == "target" else [],
+                })
                 continue
             ref = item["reference"]
             loc = ref["location"]
@@ -56,8 +60,6 @@ def inspect(data, path):
             ):
                 raise ValueError("reference-mismatch")
             cell = item["actual"]["location"]
-            if cell["kind"] != "cell" or data["format"] != "docx":
-                raise ValueError("unsupported-location")
             rows.append({
                 "id": row["id"], "status": group, "line": loc["line"],
                 "reference": ref["value"], "actual": item["actual"]["value"], "cell": cell,

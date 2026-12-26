@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createIntent, fieldDiff, fieldError, mountEditor, replaceField, sha256 } from '../packages/editor/index.ts'
+import { createIntent, fieldDiff, fieldError, mountEditor, proposalReview, replaceField, reviewDecision, sha256 } from '../packages/editor/index.ts'
 import { unzipSync, strFromU8 } from 'fflate'
 import { publication } from '../apps/studio/publish.ts'
 import { html, word } from '../packages/export/index.ts'
 import { checkRequest, checkResult } from '../apps/studio/proof.mjs'
 import { edit, parse, problem } from '../apps/studio/document.ts'
+import { changeDraft, workshopProposals } from '../apps/studio/review.ts'
 
 const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf-8'))
 const { before, expected, edit: change } = fixture
@@ -245,4 +246,81 @@ test('Proof の未記入印は UTF-8 の位置と件数を検証する', () => {
   assert.equal(checkResult(request, { ...result, status: 'clean', findings: [] }, 0, 'test'), null)
   finding.location.startByte--
   assert.equal(checkResult(request, result, 1, 'test'), null)
+})
+
+const workshop = Object.freeze({ name: 'workshop.md', text: before, demo: true })
+const initial = { text: before, decisions: [] }
+function proposals(draft) {
+  const suggestions = fixture.review.map(({ row, suggestion }) => ({ row, value: suggestion, reason: '試験' }))
+  return workshopProposals(suggestions, parse(draft.text, true).fields, draft.decisions)
+}
+
+test('S07-A 採用だけを下書きに反映し、保留と原稿の全バイトを維持する', async () => {
+  const [a, b] = proposals(initial)
+  const accepted = await changeDraft(workshop, initial, [a, b], a.item.fieldId, a.value, 'accept')
+  const held = await changeDraft(workshop, accepted, proposals(accepted), b.item.fieldId, b.item.text, 'hold')
+  assert.equal(held.text, expected.after)
+  assert.equal(await sha256(held.text), expected.afterSha256)
+  assert.equal(await sha256(workshop.text), expected.beforeSha256)
+  assert.deepEqual(initial.decisions, [])
+  assert.deepEqual(proposals(held).map(p => p.review.status), ['accepted', 'held'])
+  assert.equal(proposals(held)[1].review.finalValue, undefined)
+  assert.equal(await changeDraft(workshop, held, proposals(held), a.item.fieldId, a.value, 'accept'), held)
+})
+
+test('S07-B 修正して採用した最終値と提案を区別し、却下・再提案依頼・再送は書き込まない', async () => {
+  const [a, b] = proposals(initial)
+  const value = '2027年4月13日'
+  const revised = await changeDraft(workshop, initial, [a, b], a.item.fieldId, value, 'revise')
+  assert.equal(revised.text, await edit(workshop, a.item.fieldId, value))
+  for (const [action, status] of [['reject', 'rejected'], ['retry', 'retry']]) {
+    const next = await changeDraft(workshop, revised, proposals(revised), b.item.fieldId, b.item.text, action)
+    const [first, second] = proposals(next).map(p => p.review)
+    assert.equal(first.original, a.value)
+    assert.equal(first.finalValue, value)
+    assert.equal(first.revised, true)
+    assert.equal(second.status, status)
+    assert.equal(second.finalValue, undefined)
+    assert.equal(next.text, revised.text)
+    assert.equal(await changeDraft(workshop, next, proposals(next), a.item.fieldId, value, 'revise'), next)
+  }
+  await assert.rejects(changeDraft(workshop, revised, [a, b], a.item.fieldId, a.value, 'accept'), /再確認/)
+  await assert.rejects(changeDraft(workshop, revised, proposals(revised), a.item.fieldId, '2027年4月31日', 'revise'))
+  assert.equal(proposals(revised)[0].review.finalValue, value)
+  assert.equal(workshop.text, before)
+})
+
+test('S07 同じ欄の別案・操作IDの不正再利用・過去の判断の遅延再送を区別する', () => {
+  const a = proposals(initial)[0].model
+  const b = { ...a, proposalId: 'another', newValue: '2027年4月13日' }
+  const choice = Object.freeze({
+    proposalId: a.proposalId, itemId: a.itemId, action: 'accept', actor: '人', eventId: '1',
+  })
+  const history = Object.freeze([Object.freeze({ ...choice, at: '2026-05-01T00:00:00Z' })])
+  const other = { ...choice, proposalId: b.proposalId, eventId: '2' }
+  assert.equal(proposalReview(b, history).status, 'pending')
+  assert.throws(() => reviewDecision([a, b], history, other), /別の採用案/)
+  assert.throws(() => reviewDecision([a, b], history, { ...choice, action: 'reject' }), /操作ID/)
+  const later = [...history, { ...choice, action: 'hold', eventId: '3', reason: '確認中' }]
+  const replay = reviewDecision([a, b], later, choice)
+  assert.equal(replay.changed, false)
+  assert.equal(replay.status, 'held')
+  assert.equal(replay.finalValue, undefined)
+  assert.equal(reviewDecision([a, b], later, other).changed, true)
+  assert.deepEqual(reviewDecision([a], history, { ...choice, reason: undefined }).choice, history[0])
+})
+
+test('S07 不明・重複する提案や誤った選択を拒否し、既存の履歴は変更しない', () => {
+  const a = proposals(initial)[0].model
+  const choice = { proposalId: a.proposalId, itemId: a.itemId, action: 'accept' }
+  for (const items of [[], [a, a]]) assert.throws(() => reviewDecision(items, [], choice))
+  for (const invalid of [
+    { action: 'revise' }, { action: 'constructor' }, { action: 'approve' },
+    { newValue: '2027年4月10日' }, { reason: 123 }, { eventId: '' },
+  ]) assert.throws(() => reviewDecision([a], [], { ...choice, ...invalid }))
+  const applied = reviewDecision([a], [{ ...choice, at: '2026-05-01T00:00:00Z' }], {
+    ...choice, at: '2026-05-02T00:00:00Z', newValue: undefined,
+  })
+  assert.equal(applied.changed, false)
+  assert.equal(applied.choice.at, '2026-05-01T00:00:00Z')
 })

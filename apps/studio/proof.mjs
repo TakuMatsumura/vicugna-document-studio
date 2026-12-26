@@ -1,13 +1,16 @@
 // Optional local bridge. No paths, rules, shell syntax or executable names come from the browser.
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { targets } from './targets.ts'
 
-const engineVersion = process.env.VICUGNA_PROOF_VERSION || '0.2.0.dev2'
+const engineVersion = process.env.VICUGNA_PROOF_VERSION || '0.2.0.dev3'
+const windows = process.platform === 'win32'
+// Windows virtual environments provide python.exe, not python3.exe.
+const python = windows ? 'python.exe' : 'python3'
 
 const rule = { code: 'DOC001', kind: 'missing-marker', literal: '【要記入】' }
 const hash = (data) => createHash('sha256').update(data).digest('hex')
@@ -104,16 +107,16 @@ function execute(request) {
 async function inspectOutput(requestId, text, format, bytes) {
   const rows = targets(text)
   if (!rows.length) return null
-  const folder = await mkdtemp(join(tmpdir(), 'vicugna-check-'))
+  const folder = await mkdtemp(join(await realpath(tmpdir()), 'vicugna-check-'))
   try {
     const path = join(folder, 'output.' + format)
     await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
     const script = fileURLToPath(new URL('./field_check.py', import.meta.url))
     return await new Promise((resolve) => {
       const child = execFile(
-        'python3',
+        python,
         ['-I', '-B', script, path],
-        { timeout: 12000, maxBuffer: 1024 * 1024, killSignal: 'SIGKILL', windowsHide: true },
+        { timeout: windows ? 24000 : 12000, maxBuffer: 1024 * 1024, killSignal: 'SIGKILL', windowsHide: true },
         (error, stdout) => {
           if (error) return resolve(null)
           try {
@@ -159,7 +162,7 @@ export async function serveProof(req, res, port) {
     return fail(413)
   if (
     fields &&
-    (!['docx', 'pdf'].includes(format) || size <= draftSize || size - draftSize > 8 * 1024 * 1024)
+    (!['html', 'docx', 'pdf'].includes(format) || size <= draftSize || size - draftSize > 8 * 1024 * 1024)
   )
     return fail(400)
   const chunks = []

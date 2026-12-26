@@ -5,23 +5,27 @@ import { sha256 } from '../../packages/editor/index.ts'
 
 type Identity = { requestId: string; engineVersion: string }
 type Report = Identity & { lines: number[] }
-type Cell = { kind: 'cell'; table: number; row: number; column: number }
-type Row =
-  | { id: string; status: 'unverified'; reason: string }
-  | {
-      id: string
-      status: 'matches' | 'findings'
-      reference: string
-      actual: string
-      line: number
-      cell: Cell
-    }
+type Position =
+  | { kind: 'cell'; table: number; row: number; column: number }
+  | { kind: 'paragraph'; number: number }
+  | { kind: 'page'; number: number; line: number }
+type Candidate = { value: string; location: Position }
+type Row = { id: string; reference: string; line: number } & (
+  | { status: 'unverified'; reason: string; candidates: Candidate[] }
+  | { status: 'matches' | 'findings'; actual: string; cell: Position }
+)
 type Comparison = Identity & { sourceSha256: string; outputSha256: string; rows: Row[] }
 type Go = (line: number, label?: string) => void
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0
 const reasons: Record<string, string> = {
   'visual-content': '画像などを含むため、表示内容を確認できません。',
-  'field-missing': 'ID と登録期限がある表を確認できません。',
+  'field-missing': 'この ID に対応する登録期限が見つかりません。',
+  'irregular-table': '表の行と列の対応を特定できません。',
+  'ambiguous-column': '見出しが重複しているか、ID を判別できません。',
+  'unsupported-html': 'Studio が書き出した HTML の構造や書式を確認できません。',
+  'layout-mismatch': '文書の配置から項目の対応を特定できません。',
+  'unreliable-text': '表示された文字を正確に読み取れません。',
+  'isolation-unavailable': 'Proof の隔離環境を起動できません。実行環境を確認してください。',
   'multiple-candidates': '同じ欄の候補が複数あります。',
   'invalid-value': '日付を判別できません。',
   'merged-cell': '結合セルを含む表です。',
@@ -29,56 +33,70 @@ const reasons: Record<string, string> = {
   'reader-timeout': '読み取りが時間内に完了しませんでした。',
 }
 
-function validateRows(rows: Row[], expected: ReturnType<typeof targets>) {
+function validateRows(rows: Row[], expected: ReturnType<typeof targets>, format: string) {
   if (!Array.isArray(rows) || !rows.length || rows.length !== expected.length) return false
+  function validPosition(pos: Position) {
+    if (format === 'pdf') return pos.kind === 'page' && positive(pos.number) && positive(pos.line)
+    if (pos.kind === 'paragraph') return positive(pos.number)
+    return pos.kind === 'cell' && [pos.table, pos.row, pos.column].every(positive)
+  }
   const byId = new Map(expected.map((item) => [item.id, item]))
   return rows.every((row) => {
     const source = byId.get(row.id)
-    if (!source) return false
+    if (!source || row.line !== source.line || row.reference !== source.value) return false
     byId.delete(row.id)
-    if (row.status === 'unverified') return typeof row.reason === 'string'
+    if (row.status === 'unverified')
+      return (
+        typeof row.reason === 'string' &&
+        Array.isArray(row.candidates) &&
+        row.candidates.every((c) => typeof c.value === 'string' && validPosition(c.location))
+      )
     return (
       (row.status === 'matches' || row.status === 'findings') &&
-      row.line === source.line &&
-      row.reference === source.value &&
       typeof row.actual === 'string' &&
-      row.cell.kind === 'cell' &&
-      [row.cell.table, row.cell.row, row.cell.column].every(positive)
+      validPosition(row.cell)
     )
   })
 }
 
+function position(pos: Position) {
+  if (pos.kind === 'paragraph') return `第 ${pos.number} 段落`
+  if (pos.kind === 'page') return `${pos.number} ページ・${pos.line} 行目`
+  return `表 ${pos.table}・${pos.row} 行目・${pos.column} 列目`
+}
+
 function Evidence({ row, go }: { row: Row; go: Go }) {
-  if (row.status === 'unverified')
-    return (
-      <div className="proof-row">
-        <strong>
-          {row.id}　<span className="unchecked">未検証</span>
-        </strong>
+  const candidates = row.status === 'unverified'
+    ? row.candidates
+    : [{ value: row.actual, location: row.cell }]
+  return (
+    <div className="proof-row">
+      <strong>
+        {row.id}　{row.status === 'unverified'
+          ? <span className="unchecked">未検証</span>
+          : <span className={row.status}>{row.status === 'findings' ? '差異あり' : '一致'}</span>}
+      </strong>
+      <div>下書き　{row.reference}</div>
+      {row.status === 'unverified' ? (
         <p>
           {Object.hasOwn(reasons, row.reason)
             ? reasons[row.reason]
             : 'この資料から該当欄を読み取れません。'}
         </p>
-      </div>
-    )
-  const { table, row: number, column } = row.cell
-  return (
-    <div className="proof-row">
-      <strong>
-        {row.id}　<span className={row.status}>{row.status === 'findings' ? '差異あり' : '一致'}</span>
-      </strong>
-      <div>下書き　{row.reference}</div>
-      <div>出力　　{row.actual}</div>
-      <details>
-        <summary>出力の根拠を表示</summary>
-        <div>
-          表 {table}・{number} 行目・{column} 列目
-        </div>
-        <div className="proof-cell">
-          登録期限　<mark>{row.actual}</mark>
-        </div>
-      </details>
+      ) : (
+        <div>出力　　{row.actual}</div>
+      )}
+      {candidates.length > 0 && (
+        <details>
+          <summary>{row.status === 'unverified' ? '出力の候補を表示' : '出力の根拠を表示'}</summary>
+          {candidates.map((candidate, index) => (
+            <div className="proof-cell" key={index}>
+              <div>{position(candidate.location)}</div>
+              登録期限　<mark>{candidate.value}</mark>
+            </div>
+          ))}
+        </details>
+      )}
       <button className="sample-link" onClick={() => go(row.line - 1, '登録期限')}>
         原文の {row.line} 行目を確認
       </button>
@@ -100,7 +118,10 @@ export function Proof({ text, go }: { text: string; go: Go }) {
   }, [comparison])
   const local = location.protocol === 'http:' && location.hostname === '127.0.0.1'
   const rows = useMemo(() => targets(text), [text])
-  useEffect(() => () => current.current?.abort(), [])
+  useEffect(() => {
+    reset()
+    return () => current.current?.abort()
+  }, [text])
   function reset() {
     setReport(undefined)
     setComparison(undefined)
@@ -113,7 +134,7 @@ export function Proof({ text, go }: { text: string; go: Go }) {
     current.current = controller
     reset()
     setBusy(true)
-    const timer = setTimeout(() => controller.abort(), 15000)
+    const timer = setTimeout(() => controller.abort(), output ? 26000 : 15000)
     try {
       const headers: Record<string, string> = { 'X-Vicugna-Request': requestId }
       const draft = new TextEncoder().encode(text)
@@ -123,11 +144,11 @@ export function Proof({ text, go }: { text: string; go: Go }) {
         const format = output.name.split('.').at(-1)?.toLowerCase()
         if (
           !format ||
-          !['docx', 'pdf'].includes(format) ||
+          !['html', 'docx', 'pdf'].includes(format) ||
           !output.size ||
           output.size > 8 * 1024 * 1024
         ) {
-          setError('未検証です。8 MB 以下の Word（.docx）または PDF を選んでください。')
+          setError('未検証です。8 MiB 以下の HTML・Word（.docx）・PDF のいずれかを選んでください。')
           return
         }
         headers['X-Vicugna-Format'] = format
@@ -156,7 +177,8 @@ export function Proof({ text, go }: { text: string; go: Go }) {
       }
       if (typeof result.engineVersion !== 'string' || !result.engineVersion.trim()) throw Error()
       if (output) {
-        if (!validateRows(result.rows, rows)) throw Error()
+        if (!validateRows(result.rows, rows, headers['X-Vicugna-Format'])) throw Error()
+        if (controller.signal.aborted) return
         setComparison(result)
       } else {
         if (!Array.isArray(result.lines) || !result.lines.every(positive)) throw Error()
@@ -211,24 +233,26 @@ export function Proof({ text, go }: { text: string; go: Go }) {
           <>
             {!comparison && (
               <p>
-                下書きの {rows.length} 行を ID で照合します。Word の一覧表に対応します。PDF
-                などで表を特定できない場合は未検証です。
+                下書きの {rows.length} 行を ID で照合します。Studio の一覧表・行ごとの縦並びが対象です。
+                画像や文字の位置を判別できない PDF は未検証になります。
               </p>
             )}
             <div className="proof-picker">
               <button disabled={busy} onClick={() => picker.current?.click()}>
                 ファイルを選択
               </button>
-              <span>{file?.name || 'Word・PDF（8 MB 以下）'}</span>
+              <span>{file?.name || 'HTML・Word・PDF（8 MiB 以下）'}</span>
               <input
                 ref={picker}
                 hidden
                 type="file"
-                accept=".docx,.pdf"
+                accept=".html,.docx,.pdf"
                 disabled={busy}
                 onChange={(e) => {
                   reset()
                   setFile(e.currentTarget.files?.[0])
+                  // 再保存した同じパスを選び直したときにも change を受け取る。
+                  e.currentTarget.value = ''
                 }}
               />
             </div>

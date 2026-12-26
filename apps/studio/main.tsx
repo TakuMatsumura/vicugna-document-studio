@@ -27,8 +27,9 @@ import {
   CircleAlert,
 } from 'lucide-react'
 import { sample, suggestions } from './sample.ts'
-import { edit, parse, type Item, type LocalDocument } from './document.ts'
-import { Inspector, type Decision, type Proposal } from './Inspector.tsx'
+import { parse, type Item, type LocalDocument } from './document.ts'
+import { Inspector } from './Inspector.tsx'
+import { changeDraft, workshopProposals, type Action, type Snapshot } from './review.ts'
 import { preparePrint } from './publish.ts'
 import type { Layout } from '../../packages/export/index.ts'
 import { Proof } from './Proof.tsx'
@@ -37,9 +38,8 @@ import { Paper } from './Paper.tsx'
 import { Dialog, Output, Help } from './Dialogs.tsx'
 
 type Mode = 'preview' | 'source' | 'diff'
-type Snapshot = { text: string; decisions: Record<string, Decision | undefined> }
 type History = { past: Snapshot[]; present: Snapshot; future: Snapshot[] }
-const fresh = (text: string): History => ({ past: [], present: { text, decisions: {} }, future: [] })
+const fresh = (text: string): History => ({ past: [], present: { text, decisions: [] }, future: [] })
 const views = [
   { key: 'preview', label: 'プレビュー', icon: BookOpen },
   { key: 'source', label: '原文', icon: CodeXml },
@@ -71,15 +71,10 @@ function Studio() {
     () => new Map(parse(file.text, file.demo).fields.map((i) => [i.fieldId, i])),
     [file],
   )
-  const choices: Proposal[] = file.demo
-    ? suggestions.map((o) => {
-        const item = doc.fields.find((f) => f.row === o.row && f.label === '登録期限')!
-        return { ...o, item, decision: present.decisions[item.fieldId] }
-      })
-    : []
+  const choices = file.demo ? workshopProposals(suggestions, doc.fields, present.decisions) : []
   const pending = new Set(
     choices
-      .filter((p) => !p.decision || p.decision === '保留' || p.decision === '再提案待ち')
+      .filter((p) => ['pending', 'held', 'retry'].includes(p.review.status))
       .map((p) => p.item.fieldId),
   )
   const changes = doc.fields.filter((item) => item.text !== originals.get(item.fieldId)?.text).length
@@ -136,7 +131,7 @@ function Studio() {
     media.forEach((q) => q.addEventListener('change', resize))
     return () => media.forEach((q) => q.removeEventListener('change', resize))
   }, [])
-  const dirty = entering > 0 || changes > 0 || Object.values(present.decisions).some(Boolean)
+  const dirty = entering > 0 || changes > 0 || present.decisions.length > 0
   useEffect(() => {
     function protect(e: BeforeUnloadEvent) {
       e.preventDefault()
@@ -253,23 +248,23 @@ function Studio() {
       setBusy(false)
     }
   }
-  async function apply(value: string, status?: Decision) {
+  async function apply(value: string, action?: Action) {
     if (!selected || busy) throw Error('処理中です。完了後にもう一度お試しください。')
     setBusy(true)
     try {
-      const text = await edit({ ...file, text: present.text }, selected.fieldId, value)
-      const next = { text, decisions: { ...present.decisions, [selected.fieldId]: status } }
+      const next = await changeDraft(file, present, choices, selected.fieldId, value, action)
+      if (next === present) return
       setHistory({ past: [...past.slice(-49), present], present: next, future: [] })
       setNotice(
-        text !== present.text
+        next.text !== present.text
           ? value === originals.get(selected.fieldId)?.text
             ? '原稿の値に戻しました'
             : '下書きに反映しました'
-          : status === '保留'
+          : action === 'hold'
             ? '提案を保留しました'
-            : status === '却下'
+            : action === 'reject'
               ? '提案を却下しました'
-              : status === '再提案待ち'
+              : action === 'retry'
                 ? '再提案の依頼を記録しました'
                 : '確認待ちに戻しました',
       )

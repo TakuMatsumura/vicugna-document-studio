@@ -15,17 +15,15 @@ import {
 } from 'lucide-react'
 import { problem, type Item } from './document.ts'
 import { fieldDiff } from '../../packages/editor/index.ts'
-import type { suggestions } from './sample.ts'
+import type { Action, Proposal } from './review.ts'
 
-export type Decision = '反映済み' | '修正済み' | '保留' | '却下' | '再提案待ち'
-export type Proposal = (typeof suggestions)[number] & { item: Item; decision?: Decision }
 type Props = {
   item: Item
   original: string
   proposal?: Proposal
   choices: Proposal[]
   select: (field: Item) => void
-  apply: (value: string, status?: Decision) => Promise<void>
+  apply: (value: string, action?: Action) => Promise<void>
   close: () => void
   showRow: () => void
   busy: boolean
@@ -73,7 +71,7 @@ export function Inspector({
   const input = useRef<HTMLTextAreaElement>(null)
   const index = choices.findIndex((c) => c.item.fieldId === item.fieldId)
   const changed = original !== item.text
-  const decided = p && (p.decision === '却下' || p.decision === '再提案待ち' || changed)
+  const decided = p && ['accepted', 'rejected', 'retry'].includes(p.review.status)
   const title = editing ? '項目を編集' : p ? '変更提案' : '項目の詳細'
   const edit = (v: string) => {
     setValue(v)
@@ -84,7 +82,7 @@ export function Inspector({
     setValue(undefined)
     setError('')
   }
-  async function commit(v: string, status?: Decision) {
+  async function commit(v: string, action?: Action) {
     if (busy || composing.current) return
     const msg = problem(item, v)
     if (msg) {
@@ -94,7 +92,7 @@ export function Inspector({
     }
     setError('')
     try {
-      await apply(v, status)
+      await apply(v, action)
       setValue(undefined)
     } catch (e) {
       setError((e as Error).message)
@@ -156,7 +154,7 @@ export function Inspector({
             {p && (
               <div className="reference">
                 <small>元の提案</small>
-                {p.value}
+                {p.review.original}
               </div>
             )}
             <label htmlFor="new-value">変更後の値</label>
@@ -197,7 +195,7 @@ export function Inspector({
                 </div>
                 <div className="suggested">
                   <small>{changed ? '下書き' : '提案'}</small>
-                  <strong>{changed ? item.text : p?.value}</strong>
+                  <strong>{changed ? item.text : p?.review.original}</strong>
                 </div>
               </>
             )}
@@ -208,7 +206,13 @@ export function Inspector({
             <div className="explain">
               <h4>提案理由</h4>
               <p>{p.reason}</p>
-              {changed && p.value !== item.text && <p>元の提案　{p.value}</p>}
+              {p.review.revised && <p>元の提案　{p.review.original}</p>}
+              <details>
+                <summary>根拠と関連項目</summary>
+                <p>原稿の{item.line + 1}行目　{p.row}の{item.label}は{original}</p>
+                <p>関連項目　{p.related.join('、')}</p>
+                <p>未確認の点　期限の延長について研修事務局の確認が必要です。</p>
+              </details>
             </div>
           </>
         )}
@@ -236,9 +240,9 @@ export function Inspector({
                     p
                       ? value === original
                         ? undefined
-                        : value === p.value
-                          ? '反映済み'
-                          : '修正済み'
+                        : value === p.review.original
+                          ? 'accept'
+                          : 'revise'
                       : undefined,
                   )
                 }
@@ -252,27 +256,27 @@ export function Inspector({
             </>
           ) : p && !decided ? (
             <>
-              <button className="primary" disabled={busy} onClick={() => commit(p.value, '反映済み')}>
+              <button className="primary" disabled={busy} onClick={() => commit(p.review.original, 'accept')}>
                 <Check />
                 下書きに反映
               </button>
-              <button className="secondary" onClick={() => edit(p.value)}>
+              <button className="secondary" onClick={() => edit(p.review.original)}>
                 <PencilLine />
                 提案を修正
               </button>
               <div className="minor">
                 <button
                   disabled={busy}
-                  onClick={() => commit(original, p.decision ? undefined : '保留')}
+                  onClick={() => commit(original, p.decision ? undefined : 'hold')}
                 >
                   <Pause />
                   {p.decision ? '保留を解除' : '保留'}
                 </button>
-                <button disabled={busy} onClick={() => commit(original, '却下')}>
+                <button disabled={busy} onClick={() => commit(original, 'reject')}>
                   <X />
                   却下
                 </button>
-                <button disabled={busy} onClick={() => commit(original, '再提案待ち')}>
+                <button disabled={busy} onClick={() => commit(original, 'retry')}>
                   再提案を依頼
                 </button>
               </div>
@@ -290,7 +294,7 @@ export function Inspector({
                   <RotateCcw />
                   {changed
                     ? '原稿の値に戻す'
-                    : p?.decision === '再提案待ち'
+                    : p?.review.status === 'retry'
                       ? '依頼を取り消す'
                       : '却下を取り消す'}
                 </button>
@@ -306,7 +310,7 @@ export function Inspector({
         )}
         {p && (
           <p className="origin">
-            {p.decision === '再提案待ち'
+            {p.review.status === 'retry'
               ? '依頼はこの画面の記録のみです。外部には送信されません。'
               : 'サンプルの提案'}
           </p>

@@ -52,7 +52,7 @@ Studio のベースは `73a348a`。この版に製品画面が含まれていな
 npm run pack:editor
 host=$(mktemp -d)
 cp tests/editor-host.mjs "$host/"
-npm install --prefix "$host" --no-audit --no-fund --offline "$PWD/dist/vicugna-editor-0.1.1.tgz"
+npm install --prefix "$host" --no-audit --no-fund --offline "$PWD/dist/vicugna-editor-0.1.2.tgz"
 node "$host/editor-host.mjs" "$PWD/00_input/contracts/examples"
 ```
 
