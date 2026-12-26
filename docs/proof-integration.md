@@ -9,12 +9,10 @@ Studio で原稿を開き「Proof で検査」を選ぶ。検査はこの端末�
 
 ## 準備と実行
 
-Studio 本体は Proof なしで動作する。実接続には Python 3.10 以上、Proof の CLI と Python パッケージを同じ仮想環境に用意する。バイナリ資料の検証環境は Linux と libseccomp.so.2。以下は Studio 直下で、空いているディレクトリへ検証版を取得する例。
+Studio 本体は Proof なしで動作する。実接続には Python 3.10 以上、Proof の CLI と Python パッケージを同じ仮想環境に用意する。バイナリ資料の検証環境は Linux と libseccomp.so.2。以下は Studio と Proof 0.2.0.dev2 を同じ親ディレクトリに配置し、Studio 直下から起動する例。
 
 ```sh
-git clone https://github.com/TakuMatsumura/vicugna-document-proof.git ../studio-proof-check
-export VICUGNA_PROOF_REPO="$(cd ../studio-proof-check && pwd)"
-git -C "$VICUGNA_PROOF_REPO" checkout --detach a71302e12ae584196b5b5bc798b85ab49a6585f6
+export VICUGNA_PROOF_REPO="$(cd ../vicugna-document-proof && pwd)"
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install "$VICUGNA_PROOF_REPO[test]"
@@ -25,9 +23,11 @@ npm start
 
 起動後に http://127.0.0.1:4173/ を開く。単一 HTML を直接開いた場合、ローカルサーバー経由の検査は利用できない。アプリは同一オリジンのループバック接続に限定して検査を受け付ける。ユーザーの明示操作で下書きと選択ファイルのコピーだけを渡す。照合用コピーを一時ディレクトリに作り、処理後に削除する。ブラウザーから任意のパスやコマンドは受け取らない。
 
-[検査の呼出処理](../apps/studio/proof.mjs) は実行器 0.2.0.dev1 を期待する。別の対応版を確認した場合は起動時の環境変数 `VICUGNA_PROOF_VERSION` で期待版を固定できる。[欄別照合](../apps/studio/field_check.py) では Proof 提供の検証関数により依頼、対象・規則の指紋、検査器版、状態と終了値を検証する。画面でも依頼 ID と下書き・出力の指紋を照合し、ファイル選び直し時に結果を破棄する。結果は選択時のコピーに対応し、ディスク上のファイルを監視しない。変更後は再選択する。
+[検査の呼出処理](../apps/studio/proof.mjs) は実行器 0.2.0.dev2 を期待する。旧版 `a71302e` を利用する場合には起動前に `export VICUGNA_PROOF_VERSION=0.2.0.dev1` を設定する。[欄別照合](../apps/studio/field_check.py) では Proof 提供の検証関数により依頼、対象・規則の指紋、検査器版、状態と終了値を検証する。画面でも依頼 ID と下書き・出力の指紋を照合し、ファイル選び直し時に結果を破棄する。結果は選択時のコピーに対応し、ディスク上のファイルを監視しない。変更後は再選択する。
 
 ## 試験記録
+
+Proof 0.2.0.dev2 での再試験結果は [S02 の試験記録](S02.md) を参照。以下は以前の組み合わせでの記録。
 
 [Proof a71302e](https://github.com/TakuMatsumura/vicugna-document-proof/tree/a71302e12ae584196b5b5bc798b85ab49a6585f6) とこのコミットの Studio を使った。Debian GNU/Linux 13、Python 3.12.14、Node.js 24.22.3、Chromium 156、jsonschema 4.26.0、defusedxml 0.7.1、pypdf 6.21.4、補足試験には python-docx 1.2.0 を使用。
 

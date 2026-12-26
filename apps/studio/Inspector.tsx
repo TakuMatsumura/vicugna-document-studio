@@ -14,6 +14,7 @@ import {
   BookOpen,
 } from 'lucide-react'
 import { problem, type Item } from './document.ts'
+import { fieldDiff } from '../../packages/editor/index.ts'
 import type { suggestions } from './sample.ts'
 
 export type Decision = '反映済み' | '修正済み' | '保留' | '却下' | '再提案待ち'
@@ -30,6 +31,26 @@ type Props = {
   busy: boolean
   inputValue?: string
   setValue: (value?: string) => void
+}
+
+function FieldComparison({ before, value }: { before: string; value: string }) {
+  const { changed, prefix, removed, added, suffix } = fieldDiff(before, value)
+  return (
+    <section className="live-diff" aria-label="変更箇所">
+      {changed ? (
+        <>
+          <div>
+            <small>反映前</small>
+            <span>{prefix}{removed && <del>{removed}</del>}{suffix}</span>
+          </div>
+          <div>
+            <small>入力中</small>
+            <span>{prefix}{added && <ins>{added}</ins>}{suffix}{!value && '（空欄）'}</span>
+          </div>
+        </>
+      ) : <small>反映前と同じ値です。</small>}
+    </section>
+  )
 }
 
 export function Inspector({
@@ -57,6 +78,11 @@ export function Inspector({
   const edit = (v: string) => {
     setValue(v)
     requestAnimationFrame(() => input.current?.focus())
+  }
+  const cancel = () => {
+    if (busy || composing.current) return
+    setValue(undefined)
+    setError('')
   }
   async function commit(v: string, status?: Decision) {
     if (busy || composing.current) return
@@ -121,10 +147,12 @@ export function Inspector({
         <h3>{item.label}</h3>
         {editing ? (
           <div className="editing">
-            <div className="reference">
-              <small>原稿</small>
-              {original}
-            </div>
+            {changed && (
+              <div className="reference">
+                <small>原稿</small>
+                {original}
+              </div>
+            )}
             {p && (
               <div className="reference">
                 <small>元の提案</small>
@@ -137,15 +165,24 @@ export function Inspector({
               ref={input}
               rows={item.row !== undefined ? 1 : 5}
               value={value}
+              readOnly={busy}
               aria-invalid={!!error}
               aria-describedby={error ? 'edit-error' : undefined}
               onCompositionStart={() => (composing.current = true)}
               onCompositionEnd={() => (composing.current = false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !composing.current && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  cancel()
+                }
+              }}
               onChange={(e) => {
                 setValue(e.target.value)
                 setError('')
               }}
             />
+            <FieldComparison before={item.text} value={value} />
           </div>
         ) : (
           <div className="comparison">
@@ -209,12 +246,7 @@ export function Inspector({
                 <Check />
                 下書きに反映
               </button>
-              <button
-                onClick={() => {
-                  setValue(undefined)
-                  setError('')
-                }}
-              >
+              <button disabled={busy} onClick={cancel} aria-keyshortcuts="Escape">
                 キャンセル
               </button>
             </>

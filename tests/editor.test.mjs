@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createIntent, replaceField, sha256 } from '../packages/editor/index.ts'
+import { createIntent, fieldDiff, fieldError, mountEditor, replaceField, sha256 } from '../packages/editor/index.ts'
 import { unzipSync, strFromU8 } from 'fflate'
 import { publication } from '../apps/studio/publish.ts'
 import { html, word } from '../packages/export/index.ts'
@@ -29,6 +29,81 @@ const view = {
   contractVersion: '1.0.0',
 }
 const intent = await createIntent(view, first.fieldId, change.replacement)
+
+test('S02 差分は絵文字・結合文字を分割せず、変更前後を復元できる', () => {
+  for (const [a, b, removed, added] of [
+    ['4月10日', '4月12日', '0', '2'],
+    ['A👩‍💻B', 'A👩‍🎓B', '👩‍💻', '👩‍🎓'],
+    ['e\u0301を確認', 'eを確認', 'e\u0301', 'e'],
+    ['原稿', '元原稿', '', '元'],
+    ['担当者', '担当', '者', ''],
+    ['', '', '', ''],
+  ]) {
+    const diff = fieldDiff(a, b)
+    assert.equal(diff.changed, a !== b)
+    assert.equal(diff.removed, removed)
+    assert.equal(diff.added, added)
+    assert.equal(diff.prefix + diff.removed + diff.suffix, a)
+    assert.equal(diff.prefix + diff.added + diff.suffix, b)
+  }
+})
+
+test('S02-A 変換中の確定、取消後・差し替え後の非同期要求を無効化する', async () => {
+  const area = Object.assign(new EventTarget(), { value: first.text })
+  const editor = mountEditor(area, view, first.fieldId)
+  area.dispatchEvent(new Event('compositionstart'))
+  area.value = change.replacement
+  assert.equal(editor.composing, true)
+  assert.equal(await editor.commit(), null)
+  assert.equal(editor.cancel(), change.replacement)
+  area.dispatchEvent(new Event('compositionend'))
+  assert.deepEqual(await editor.commit(), intent)
+  const pending = editor.commit()
+  assert.equal(editor.cancel(), first.text)
+  assert.equal(await pending, null)
+  assert.equal(await editor.commit(), null)
+  editor.cancel('保存済み下書き')
+  const other = mountEditor(area, view, first.fieldId)
+  assert.equal(await editor.commit(), null)
+  area.value = '下書きの変更'
+  const duringInput = other.commit()
+  area.dispatchEvent(new Event('input'))
+  assert.equal(await duringInput, null)
+  assert.equal(other.cancel(), '保存済み下書き')
+  const previous = other.commit()
+  other.destroy()
+  assert.equal(await previous, null)
+  assert.throws(() => mountEditor(area, view, fields.find((f) => f.label === 'ID').fieldId), /読み取り専用/)
+  assert.equal(await sha256(before), expected.beforeSha256)
+})
+
+test('S02-B 表の区切り・改行・不正文字は要求作成時と置換前の両方で拒否する', async () => {
+  for (const value of ['a|b', 'a\\b', 'a\nb', 'a\rb', 'a\u2028b', 'a\ud800b', 'a\0b', ' ', ' 先頭']) {
+    assert.ok(fieldError(value))
+    await assert.rejects(createIntent(view, first.fieldId, value))
+    await assert.rejects(replaceField(before, view, { ...intent, newValue: value }))
+  }
+  assert.equal(fieldError('a|b', 'paragraph'), '')
+  assert.equal(fieldError('a|b', 'encoded-cell'), '')
+  assert.ok(fieldError('a|b', 'unrecognized'))
+  const encoded = await createIntent(view, first.fieldId, 'a|b', 'encoded-cell')
+  assert.equal(encoded.newValue, 'a|b')
+  assert.deepEqual(Object.keys(encoded), Object.keys(intent))
+  await assert.rejects(replaceField(before, view, encoded))
+  await assert.rejects(replaceField(before, view, encoded, 'encoded-cell'))
+  assert.equal(await sha256(before), expected.beforeSha256)
+})
+
+test('S02 本文の区切り記号と表のセルを区別し、別の欄を変更しない', async () => {
+  const text = '本文を変更します。\n\n| ID | 値 |\n| --- | --- |\n| 001 | 同じ |\n| 002 | 同じ |'
+  const doc = { name: '本文.md', text, demo: false }
+  const [body, id, cell] = parse(text).fields
+  assert.equal(await edit(doc, body.fieldId, 'A | B'), text.replace(body.text, 'A | B'))
+  assert.equal(await edit(doc, cell.fieldId, '差替'), text.replace('同じ', '差替'))
+  await assert.rejects(edit(doc, id.fieldId, '003'), /読み取り専用/)
+  for (const v of ['A | B', 'A\nB']) await assert.rejects(edit(doc, cell.fieldId, v))
+  assert.equal(doc.text, text)
+})
 
 test('無変更時は変更要求を生成しない', async () => {
   assert.equal(await createIntent(view, first.fieldId, first.text), null)

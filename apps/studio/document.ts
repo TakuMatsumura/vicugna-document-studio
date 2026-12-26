@@ -1,4 +1,4 @@
-import { byteLength, createIntent, replaceField, sha256 } from '../../packages/editor/index.ts'
+import { byteLength, createIntent, fieldError, replaceField, sha256 } from '../../packages/editor/index.ts'
 import type { DocumentView, Field } from '../../packages/editor/index.ts'
 
 export type LocalDocument = { text: string; name: string; demo: boolean }
@@ -135,12 +135,8 @@ export function parse(text: string, demo = false) {
 
 export function problem(item: Item, value: string) {
   if (!item.editable) return 'この項目は読み取り専用です。'
-  if (/[\u2028\u2029]/.test(value)) return '改行を含めず、1行で入力してください。'
-  if (!value.trim()) return '値を入力してください。'
-  if (value.trim() !== value) return '先頭と末尾の空白を削除してください。'
-  if (/[\r\n\0]/.test(value)) return '改行を含めず、1行で入力してください。'
-  if (item.row !== undefined && /[|\\]/.test(value))
-    return '表を保護するため、縦線やバックスラッシュは使えません。'
+  const reason = fieldError(value, item.row === undefined ? 'paragraph' : 'cell')
+  if (reason) return reason
   if (
     value.includes('-->') ||
     value.includes('<!--') ||
@@ -178,9 +174,10 @@ export async function edit(doc: LocalDocument, id: string, value: string) {
       editable,
     })),
   }
-  const intent = await createIntent(view, id, value)
+  const kind = selected.row === undefined ? 'paragraph' : 'cell'
+  const intent = await createIntent(view, id, value, kind)
   if (!intent) return doc.text
-  const updated = await replaceField(doc.text, view, intent)
+  const updated = await replaceField(doc.text, view, intent, kind)
   if (byteLength(updated) > 1024 * 1024)
     throw Error('変更後のファイルが1 MBを超えます。文字数を減らしてください。')
   const next = parse(updated, doc.demo).fields
@@ -189,6 +186,8 @@ export async function edit(doc: LocalDocument, id: string, value: string) {
     next.some(
       (f, i) =>
         f.fieldId !== fields[i].fieldId ||
+        f.editable !== fields[i].editable ||
+        (f.row === undefined) !== (fields[i].row === undefined) ||
         f.level !== fields[i].level ||
         f.label !== fields[i].label ||
         f.text !== (f.fieldId === id ? value : fields[i].text),

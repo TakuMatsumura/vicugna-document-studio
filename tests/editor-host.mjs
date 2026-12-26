@@ -1,5 +1,5 @@
 // Run in a separate consumer directory with only the packed editor installed.
-import { createIntent, replaceField } from '@vicugna/editor'
+import { createIntent, fieldDiff, mountEditor, replaceField } from '@vicugna/editor'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -11,4 +11,17 @@ const { before, after } = example('edit-case')
 const intent = await createIntent(view, expected.fieldId, expected.newValue)
 assert.deepEqual(intent, expected)
 assert.equal(await replaceField(before, view, intent), after)
+const initial = view.fields[0].text
+const area = Object.assign(new EventTarget(), { value: initial })
+const editor = mountEditor(area, view, expected.fieldId)
+area.value = expected.newValue
+const diff = fieldDiff(initial, area.value)
+assert.equal(diff.prefix + diff.removed + diff.suffix, initial)
+assert.equal(diff.prefix + diff.added + diff.suffix, area.value)
+assert.deepEqual(await editor.commit(), expected)
+editor.cancel()
+assert.equal(await editor.commit(), null)
+area.value = 'a|b'
+await assert.rejects(editor.commit())
+editor.destroy()
 console.log('ホストで契約例の変更要求と置換結果が一致しました。')

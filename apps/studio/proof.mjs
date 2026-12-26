@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { targets } from './targets.ts'
 
-const engineVersion = process.env.VICUGNA_PROOF_VERSION || '0.2.0.dev1'
+const engineVersion = process.env.VICUGNA_PROOF_VERSION || '0.2.0.dev2'
 
 const rule = { code: 'DOC001', kind: 'missing-marker', literal: '【要記入】' }
 const hash = (data) => createHash('sha256').update(data).digest('hex')
