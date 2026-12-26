@@ -1482,6 +1482,19 @@ dialog .sample-link {
   margin: 0;
   accent-color: var(--green);
 }
+.export-columns {
+  min-width: 0;
+  max-height: 14rem;
+  overflow: auto;
+}
+.export-columns label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.export-columns p {
+  font-size: .9em;
+  margin: 6px 0;
+}
 @media (max-width: 470px) {
   .formats {
     grid-template-columns: repeat(2, 1fr);
@@ -1553,6 +1566,25 @@ dialog p,
   background: var(--pale);
   border-radius: 8px;
   padding: 0.7rem 1rem;
+}
+.export-version {
+  border-left: 3px solid var(--green);
+  padding: 0.4rem 0.8rem;
+  font-size: 0.9rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.export-version.changed {
+  border-color: var(--amber);
+  background: #fff6e9;
+}
+.export-version summary {
+  cursor: pointer;
+  color: var(--green);
+}
+.export-version code {
+  display: block;
+  font-size: 0.82rem;
 }
 .proof-find {
   position: sticky;

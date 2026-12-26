@@ -323,6 +323,28 @@ test('原文を表示中でも印刷するのは本文だけ。Word の2様式�
   await expect(page.locator('.status')).toHaveText('原稿と一致')
   await expect(page.locator('.source')).toContainText('D-483')
 })
+test('S05 列の除外を印刷にも適用し、編集用コピーと別の原稿には引き継がない', async ({ page }) => {
+  const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf8'))
+  await openFile(page, fixture.expected.after)
+  await click(page, '書き出し')
+  await click(page, 'Word')
+  await page.getByRole('checkbox', { name: '登録期限' }).uncheck()
+  await expect(page.getByRole('dialog')).toContainText('ID と登録期限の両方')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  await expect(page.locator('.published')).toContainText('EVT-07')
+  await expect(page.locator('.published')).not.toContainText('登録期限')
+  await expect(page.locator('.published')).not.toContainText('4月12日')
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+  await click(page, '書き出し')
+  const pending = page.waitForEvent('download')
+  await click(page, 'コピーをダウンロード')
+  expect(readFileSync(await (await pending).path(), 'utf8')).toBe(fixture.expected.after)
+  await openFile(page, fixture.before, '別原稿.md')
+  await click(page, '書き出し')
+  await click(page, 'HTML')
+  await expect(page.getByRole('checkbox', { name: '登録期限' })).toBeChecked()
+})
 test('Proof の停止中と過去の応答は未検証とし、対応する指摘から原文へ移動する', async ({ page }) => {
   await openFile(page, '# 研修会\n<!-- 【要記入】 -->')
   await expect(page.locator('h1')).toHaveText('研修会')
@@ -330,10 +352,11 @@ test('Proof の停止中と過去の応答は未検証とし、対応する指�
   await page.route('**/proof', (route) => {
     if (scenario === 'offline') return route.fulfill({ status: 503 })
     const requestId = scenario === 'old' ? 'past' : route.request().headers()['x-vicugna-request']
-    return route.fulfill({ json: { requestId, engineVersion: 'mock', lines: [2] } })
+    const lines = scenario === 'missing' ? [] : scenario === 'duplicate' ? [2, 2] : [2]
+    return route.fulfill({ json: { requestId, engineVersion: 'mock', lines } })
   })
   await click(page, 'Proof で検査')
-  for (const status of ['offline', 'old']) {
+  for (const status of ['offline', 'old', 'missing', 'duplicate']) {
     scenario = status
     await click(page, '下書きを検査')
     await expect(page.getByRole('alert')).toContainText('未検証')
@@ -433,6 +456,7 @@ test('PDF の位置と候補の上限を検証し、ファイル再選択時に�
   await expect(page.locator('h1')).toHaveText('研修会')
   let number = 65
   let count = 2
+  let actual = reference
   const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
   await page.route('**/proof/fields', (route) => {
     const request = route.request()
@@ -445,7 +469,7 @@ test('PDF の位置と候補の上限を検証し、ファイル再選択時に�
       requestId: request.headers()['x-vicugna-request'], engineVersion: 'mock',
       sourceSha256: digest(body.subarray(0, length)), outputSha256: digest(body.subarray(length)),
       rows: [
-        { ...targets[0], status: 'matches', actual: reference, cell: { kind: 'page', number, line: 1 } },
+        { ...targets[0], status: 'matches', actual, cell: { kind: 'page', number, line: 1 } },
         { ...targets[1], status: 'unverified', reason: 'multiple-candidates', candidates },
         { ...targets[2], status: 'findings', actual: '2027年4月18日', cell: { kind: 'page', number: 2, line: 4 } },
       ],
@@ -465,6 +489,13 @@ test('PDF の位置と候補の上限を検証し、ファイル再選択時に�
     await expect(rows).toHaveCount(0)
   }
   count = 2
+  for (const invalid of ['2027年4月18日', '2027年4月31日', '2027-04/12']) {
+    actual = invalid
+    await click(page, '選んだファイルを照合')
+    await expect(page.getByRole('alert')).toContainText('未検証')
+    await expect(rows).toHaveCount(0)
+  }
+  actual = '２０２７/０４/１２'
   await click(page, '選んだファイルを照合')
   await expect(rows.first().locator('.proof-position')).toHaveText('64 ページ・1 行目')
   await click(page, '未検証 1')

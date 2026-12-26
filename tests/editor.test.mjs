@@ -165,6 +165,26 @@ test('見出し記号と本文を区別し、複数行のコメント・コー�
   assert.ok(items.slice(1).every((f) => !f.editable))
   for (const value of ['<!--', '-->', 'a\u2028b']) assert.ok(problem(items[0], value))
 })
+test('Word の日本語と絵文字が混在する見出しに日本語用の書体を指定する', async () => {
+  const text = '研修会 🎫と👩🏽‍💻のCafe\u0301・✈️'
+  const parts = unzipSync(new Uint8Array(await word([{ text, level: 1 }]).arrayBuffer()))
+  const xml = strFromU8(parts['word/document.xml'])
+  assert.match(xml, /<w:rFonts [^>]*w:eastAsia="Noto Sans CJK JP"/)
+  assert.ok(xml.includes(text))
+})
+test('列選択は同名の全列に適用し、対象列がない表を省き、不完全な行では停止する', () => {
+  const text = '# 案内\n| ID | 会場 | 会場 |\n| --- | --- | --- |\n| A | 内部 | 別室 |\n\n' +
+    '| 会場 |\n| --- |\n| 研修室 |'
+  const excluded = new Set(['会場'])
+  assert.deepEqual(publication(text, 'table', excluded), [
+    { text: '案内', level: 1 }, { rows: [['ID'], ['A']] },
+  ])
+  assert.deepEqual(publication(text, 'list', excluded), [
+    { text: '案内', level: 1 }, { text: 'ID　A', level: 3 },
+  ])
+  assert.throws(() => publication(text + '\n| B | 別室 |', 'table', excluded), /表の列/)
+  assert.throws(() => publication('| 会場 |\n| --- |\n| 研修室 |', 'list', excluded), /本文/)
+})
 test('両様式の HTML・Word は行別の日付を保持し、全構成ファイルからコメントを除く', async () => {
   for (const layout of ['table', 'list']) {
     const blocks = publication(expected.after.replace('研修室', '研<!-- 内部\r\n注記 -->修室'), layout)

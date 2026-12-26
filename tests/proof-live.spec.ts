@@ -1,6 +1,7 @@
 // Run explicitly with the Proof virtual environment on PATH. No mocked responses.
 import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -92,7 +93,8 @@ test('実 CLI で Word の版と根拠位置を確認。画像 PDF は未検証'
   await click(page, 'Word')
   const pending = page.waitForEvent('download')
   await click(page, 'コピーをダウンロード')
-  const path = await (await pending).path()
+  const download = await pending
+  const path = await download.path()
   const original = readFileSync(path)
   const archive = unzipSync(original)
   const key = 'word/document.xml'
@@ -103,7 +105,7 @@ test('実 CLI で Word の版と根拠位置を確認。画像 PDF は未検証'
   const rows = page.locator('.proof-row')
   const compare = async (buffer: Buffer) => {
     await picker.setInputFiles({
-      name: '提出物.docx',
+      name: download.suggestedFilename(),
       mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       buffer,
     })
@@ -113,8 +115,15 @@ test('実 CLI で Word の版と根拠位置を確認。画像 PDF は未検証'
   }
   await compare(original)
   await expect(rows.locator('strong')).toHaveText(['EVT-07　一致', 'EVT-08　一致'])
+  const history = page.locator('.export-version')
+  await expect(history).toContainText('直前の書き出しと同じ内容')
+  await history.locator('summary').click()
+  await expect(history.locator('code')).toHaveText([
+    fixture.expected.afterSha256, createHash('sha256').update(original).digest('hex'),
+  ])
   const version = await page.locator('.proof-results p').first().innerText()
   await compare(edited)
+  await expect(history).toContainText('同名ファイルと内容が異なります')
   await expect(rows.locator('strong')).toHaveText(['EVT-07　差異あり', 'EVT-08　一致'])
   const version2 = await page.locator('.proof-results p').first().innerText()
   expect(version.split('\n')[0]).not.toBe(version2.split('\n')[0])
@@ -129,6 +138,7 @@ test('実 CLI で Word の版と根拠位置を確認。画像 PDF は未検証'
   await picker.setInputFiles(join(repo, '00_input/reference/document-check/fixtures/scan.pdf'))
   await click(page, '選んだファイルを照合')
   await expect(rows.locator('strong')).toHaveText(['EVT-07　未検証', 'EVT-08　未検証'])
+  await expect(history).toHaveCount(0)
   await expect(rows.first()).toContainText('画像')
   await page.keyboard.press('Escape')
   await expect(page.locator('.status')).toHaveText('原稿と一致')
@@ -139,11 +149,12 @@ const layouts = ['一覧表', '行ごとに縦並び'] as const
 const formats = { html: 'HTML', docx: 'Word', pdf: '印刷・PDF' } as const
 type Format = keyof typeof formats
 
-async function exportCopy(page: Page, text: string, format: Format, layout: string) {
+async function exportCopy(page: Page, text: string, format: Format, layout: string, omit?: string) {
   await open(page, text)
   await click(page, '書き出し')
   await click(page, formats[format])
   await page.getByRole('radio', { name: layout }).check()
+  if (omit) await page.getByRole('checkbox', { name: omit, exact: true }).uncheck()
   if (format === 'pdf') {
     // Let Chromium print the actual Studio page, including beforeprint and afterprint.
     await page.evaluate(() => {
@@ -169,6 +180,32 @@ async function compareFile(page: Page, format: Format, buffer: Buffer, count = 2
   await click(page, '選んだファイルを照合')
   await expect(page.locator('.proof-row')).toHaveCount(count, { timeout: 27000 })
 }
+
+test('S05 選択した列だけを3形式に出力し、実 CLI で両行の期限を照合する', async ({ page }) => {
+  test.setTimeout(80000)
+  const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf8'))
+  for (const format of ['html', 'docx', 'pdf'] as const) {
+    const copy = await exportCopy(page, fixture.expected.after, format, '一覧表', '会場')
+    const extract = process.env.VICUGNA_PDFTOTEXT
+    if (format !== 'pdf' || extract) {
+      const body = format === 'html' ? copy.toString('utf8')
+        : format === 'docx' ? Object.values(unzipSync(copy)).map((part) => strFromU8(part)).join('')
+        : execFileSync(extract!, ['-enc', 'UTF-8', '-layout', '-', '-'], {
+            input: copy, encoding: 'utf8', timeout: 10000,
+          })
+      expect(body).not.toMatch(/会場|ホール|研修室|staff-only|D-483/)
+      expect(body).toContain('EVT-08')
+    }
+    await click(page, 'Proof で検査')
+    await compareFile(page, format, copy)
+    await expect(page.locator('.proof-row strong')).toHaveText(['EVT-07　一致', 'EVT-08　一致'])
+    if (format !== 'pdf') {
+      await page.locator('.export-version summary').click()
+      await expect(page.locator('.export-version')).toContainText('除外した列　会場')
+      await expect(page.locator('.proof-row').first()).toContainText('表 1・2 行目・2 列目')
+    }
+  }
+})
 
 for (const format of ['html', 'docx', 'pdf'] as const) {
   for (const layout of layouts) {
@@ -258,7 +295,7 @@ function resavedCopy(docx: Buffer, revision = false) {
   return Buffer.from(zipSync(parts))
 }
 
-function resaveWithWriter(executable: string, original: Buffer) {
+function convertWithWriter(executable: string, original: Buffer, format: 'docx' | 'pdf') {
   const dir = mkdtempSync(join(tmpdir(), 'studio-roundtrip-'))
   try {
     mkdirSync(join(dir, 'input'))
@@ -266,9 +303,9 @@ function resaveWithWriter(executable: string, original: Buffer) {
     writeFileSync(input, original)
     execFileSync(executable, [
       '-env:UserInstallation=' + pathToFileURL(join(dir, 'profile')).href,
-      '--headless', '--convert-to', 'docx', '--outdir', dir, input,
+      '--headless', '--convert-to', format, '--outdir', dir, input,
     ], { timeout: 30000 })
-    const saved = readFileSync(join(dir, '研修会.docx'))
+    const saved = readFileSync(join(dir, '研修会.' + format))
     expect(saved.equals(original)).toBe(false)
     return saved
   } finally {
@@ -299,10 +336,25 @@ for (const layout of layouts) {
 
   const writer = process.env.VICUGNA_SOFFICE
   if (writer) {
+    const extract = process.env.VICUGNA_PDFTOTEXT
+    if (extract) {
+      test(`S05 Writer で印刷した ${layout} の見出しと本文を確認する`, async ({ page }) => {
+        test.setTimeout(60000)
+        const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf8'))
+        const original = await exportCopy(page, fixture.expected.after, 'docx', layout)
+        const pdf = convertWithWriter(writer, original, 'pdf')
+        const text = execFileSync(extract, ['-enc', 'UTF-8', '-layout', '-', '-'], {
+          input: pdf, encoding: 'utf8', timeout: 10000,
+        }).replace(/\s/g, '')
+        for (const value of fixture.export.mustInclude) expect(text).toContain(value)
+        for (const value of fixture.export.mustExclude) expect(text).not.toContain(value)
+        expect(text).toMatch(/研修会.*EVT-07.*2027年4月12日.*EVT-08.*2027年4月10日/)
+      })
+    }
     test(`S06 LibreOffice Writer で実際に再保存した ${layout} の DOCX を照合する`, async ({ page }) => {
       test.setTimeout(80000)
       const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf8'))
-      const saved = resaveWithWriter(writer, await exportCopy(page, fixture.external, 'docx', layout))
+      const saved = convertWithWriter(writer, await exportCopy(page, fixture.external, 'docx', layout), 'docx')
       await open(page, fixture.expected.after)
       await click(page, 'Proof で検査')
       await compareFile(page, 'docx', saved)
@@ -350,3 +402,28 @@ for (const layout of layouts) {
     await expect(page.locator('.status')).toHaveText('原稿と一致')
   })
 }
+
+test('S06 書き出し後の下書き変更と別原稿への切り替えで版を取り違えない', async ({ page }) => {
+  const fixture = JSON.parse(readFileSync('00_input/fixtures/workshop.json', 'utf8'))
+  const original = await exportCopy(page, fixture.expected.after, 'html', layouts[1])
+  await page.locator('tbody tr').first().locator('button').last().click()
+  await click(page, '値を編集')
+  await page.getByLabel('変更後の値').fill('2027年4月18日')
+  await click(page, '下書きに反映')
+  await click(page, 'Proof で検査')
+  await compareFile(page, 'html', original)
+  const version = page.locator('.export-version')
+  await expect(version).toContainText('書き出し時と現在の下書きは異なります')
+  await expect(version).toContainText('直前の書き出しと同じ内容')
+  await expect(page.locator('.proof-row strong')).toHaveText(['EVT-07　差異あり', 'EVT-08　一致'])
+  await page.keyboard.press('Escape')
+  await click(page, '原稿を開く')
+  await page.locator('input[type=file]').setInputFiles({
+    name: '別原稿.md', mimeType: 'text/markdown', buffer: Buffer.from(fixture.expected.after),
+  })
+  await click(page, '下書きを破棄して開く')
+  await click(page, 'Proof で検査')
+  await compareFile(page, 'html', original)
+  await expect(version).toHaveCount(0)
+  await expect(page.locator('.proof-row strong')).toHaveText(['EVT-07　一致', 'EVT-08　一致'])
+})

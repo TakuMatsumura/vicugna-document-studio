@@ -60,6 +60,7 @@ const wordNamespace = 'http://schemas.openxmlformats.org/wordprocessingml/2006/m
 const xml = (value: string) => strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + value)
 const pageWidth = 9720 // twentieths of a point, after margins
 
+// Writer can lose Japanese titles next to emoji when falling back to a Latin-only font.
 function paragraph(text: string, level = 0, header = false) {
   const size = level === 1 ? 36 : level ? 28 : 22
   return (
@@ -69,7 +70,7 @@ function paragraph(text: string, level = 0, header = false) {
     (level ? 240 : 60) +
     '" w:after="100"/>' +
     (level ? '<w:outlineLvl w:val="' + (level - 1) + '"/>' : '') +
-    '</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Yu Gothic"/>' +
+    '</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Noto Sans CJK JP"/>' +
     (level || header ? '<w:b/>' : '') +
     '<w:color w:val="' +
     (level ? '125F50' : '193830') +

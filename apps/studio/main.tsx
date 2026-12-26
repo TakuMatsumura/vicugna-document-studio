@@ -30,7 +30,7 @@ import { sample, suggestions } from './sample.ts'
 import { parse, type Item, type LocalDocument } from './document.ts'
 import { Inspector } from './Inspector.tsx'
 import { changeDraft, workshopProposals, type Action, type Snapshot } from './review.ts'
-import { preparePrint } from './publish.ts'
+import { preparePrint, type ExportRecord } from './publish.ts'
 import type { Layout } from '../../packages/export/index.ts'
 import { Proof } from './Proof.tsx'
 import { Compare } from './Compare.tsx'
@@ -64,6 +64,8 @@ function Brand() {
 function Studio() {
   const [file, setFile] = useState<LocalDocument>(sample)
   const [revision, setRevision] = useState(0)
+  const [lastExport, setLastExport] = useState<Promise<ExportRecord | null>>()
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set())
   const [history, setHistory] = useState(() => fresh(file.text))
   const { present, past, future } = history
   const doc = useMemo(() => parse(present.text, file.demo), [present.text, file.demo])
@@ -207,6 +209,8 @@ function Studio() {
     setInputs({})
     if (narrow()) setLeft(false)
     setRevision((n) => n + 1)
+    setLastExport(undefined)
+    setExcluded(new Set())
     setFile(next)
     setHistory(fresh(next.text))
     const parsed = parse(next.text, next.demo)
@@ -325,7 +329,7 @@ function Studio() {
     let cleanup: (() => void) | undefined
     function before() {
       cleanup?.()
-      cleanup = preparePrint(present.text, printLayout.current)
+      cleanup = preparePrint(present.text, printLayout.current, excluded)
     }
     function after() {
       cleanup?.()
@@ -338,7 +342,7 @@ function Studio() {
       window.removeEventListener('beforeprint', before)
       window.removeEventListener('afterprint', after)
     }
-  }, [present.text])
+  }, [present.text, excluded])
   function print(layout: Layout) {
     setModal(null)
     printLayout.current = layout
@@ -612,10 +616,12 @@ function Studio() {
         >
           {modal === 'output' && (
             <Output
-              hasTable={doc.blocks.some((b) => b.kind === 'table')}
+              excluded={excluded}
+              setExcluded={setExcluded}
               file={{ ...file, text: present.text }}
               changes={changes}
               entering={entering}
+              remember={setLastExport}
               print={print}
               done={(msg) => {
                 setModal(null)
@@ -684,6 +690,7 @@ function Studio() {
           {modal === 'proof' && (
             <Proof
               text={present.text}
+              lastExport={lastExport}
               go={(line, label) => {
                 setModal(null)
                 if (narrow()) setLeft(false)

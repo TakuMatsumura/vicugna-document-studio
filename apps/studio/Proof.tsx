@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileSearch, ScanText } from 'lucide-react'
 import { targets } from './targets.ts'
+import { hashCopy, type ExportRecord } from './publish.ts'
 import { sha256 } from '../../packages/editor/index.ts'
 
 type Identity = { requestId: string; engineVersion: string }
@@ -46,6 +47,22 @@ const reasons: Record<string, string> = {
   'reader-timeout': '読み取りが時間内に完了しませんでした。',
 }
 
+// Same calendar conventions as Proof. A malformed or contradictory result must not show 一致.
+function calendarDate(text: string) {
+  if (typeof text !== 'string') return
+  const ascii = text.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+  const parts = /^(\d{4})年(\d{1,2})月(\d{1,2})日$/.exec(ascii)
+    ?? /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(ascii)
+    ?? /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(ascii)
+  if (!parts) return
+  const [year, month, day] = parts.slice(1).map(Number)
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  if (!year || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day)
+    return
+  return date.getTime()
+}
+
 function validateRows(rows: Row[], expected: ReturnType<typeof targets>, format: string) {
   if (!Array.isArray(rows) || !rows.length || rows.length !== expected.length) return false
   function validPosition(pos: Position) {
@@ -67,9 +84,12 @@ function validateRows(rows: Row[], expected: ReturnType<typeof targets>, format:
         row.candidates.length <= 32 &&
         row.candidates.every((c) => typeof c.value === 'string' && validPosition(c.location))
       )
+    const actual = calendarDate(row.actual)
+    const reference = calendarDate(row.reference)
     return (
       (row.status === 'matches' || row.status === 'findings') &&
-      typeof row.actual === 'string' &&
+      actual !== undefined && reference !== undefined &&
+      (actual === reference) === (row.status === 'matches') &&
       validPosition(row.cell)
     )
   })
@@ -164,9 +184,32 @@ function ComparedRows({ rows, go }: { rows: Row[]; go: Go }) {
   )
 }
 
-export function Proof({ text, go }: { text: string; go: Go }) {
+function ExportVersion({ record, result }: { record: ExportRecord; result: Comparison }) {
+  const same = record.outputSha256 === result.outputSha256
+  return (
+    <div className={same ? 'export-version' : 'export-version changed'}>
+      <strong>{same ? '直前の書き出しと同じ内容です。' : '直前に書き出した同名ファイルと内容が異なります。'}</strong>
+      {record.sourceSha256 !== result.sourceSha256 && <div>書き出し時と現在の下書きは異なります。</div>}
+      <details>
+        <summary>書き出し時の版を確認</summary>
+        <div>{record.filename} ・ {record.writer}</div>
+        <div>選択した様式　{record.layout === 'list' ? '行ごとに縦並び' : '一覧表'}</div>
+        {record.excluded.length > 0 && <div>除外した列　{record.excluded.join('、')}</div>}
+        <div>下書き SHA-256 <code>{record.sourceSha256}</code></div>
+        <div>出力 SHA-256 <code>{record.outputSha256}</code></div>
+      </details>
+    </div>
+  )
+}
+
+export function Proof({ text, go, lastExport }: {
+  text: string
+  go: Go
+  lastExport?: Promise<ExportRecord | null>
+}) {
   const [report, setReport] = useState<Report>()
   const [comparison, setComparison] = useState<Comparison>()
+  const [exported, setExported] = useState<ExportRecord>()
   const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -180,11 +223,16 @@ export function Proof({ text, go }: { text: string; go: Go }) {
   const rows = useMemo(() => targets(text), [text])
   useEffect(() => {
     reset()
-    return () => current.current?.abort()
+    setBusy(false)
+    return () => {
+      current.current?.abort()
+      current.current = null
+    }
   }, [text])
   function reset() {
     setReport(undefined)
     setComparison(undefined)
+    setExported(undefined)
     setError('')
   }
   async function run(output?: File) {
@@ -215,9 +263,7 @@ export function Proof({ text, go }: { text: string; go: Go }) {
         headers['X-Vicugna-Draft-Bytes'] = String(draft.length)
         const bytes = await output.arrayBuffer()
         body = new Blob([draft, bytes])
-        outputHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (n) =>
-          n.toString(16).padStart(2, '0'),
-        ).join('')
+        outputHash = await hashCopy(bytes)
       }
       const response = await fetch(output ? '/proof/fields' : '/proof', {
         method: 'POST',
@@ -226,8 +272,13 @@ export function Proof({ text, go }: { text: string; go: Go }) {
         redirect: 'error',
         signal: controller.signal,
       })
+      if (response.status === 429) {
+        setError('未検証です。別の検査が進行中です。少し待ってからもう一度検査してください。')
+        return
+      }
       if (!response.ok) throw Error()
       const result = await response.json()
+      if (current.current !== controller) return
       if (
         result.requestId !== requestId ||
         (output && (result.outputSha256 !== outputHash || result.sourceSha256 !== (await sha256(text))))
@@ -238,19 +289,30 @@ export function Proof({ text, go }: { text: string; go: Go }) {
       if (typeof result.engineVersion !== 'string' || !result.engineVersion.trim()) throw Error()
       if (output) {
         if (!validateRows(result.rows, rows, headers['X-Vicugna-Format'])) throw Error()
-        if (controller.signal.aborted) return
+        const last = await lastExport
+        if (controller.signal.aborted) throw Error()
+        if (
+          last && last.format === headers['X-Vicugna-Format'] &&
+          (last.filename === output.name || last.outputSha256 === outputHash)
+        ) setExported(last)
         setComparison(result)
       } else {
-        if (!Array.isArray(result.lines) || !result.lines.every(positive)) throw Error()
+        const expected: number[] = []
+        text.split(/\r\n|\r|\n/).forEach((line, index) => {
+          for (const _ of line.matchAll(/【要記入】/g)) expected.push(index + 1)
+        })
+        if (controller.signal.aborted || !Array.isArray(result.lines) ||
+            result.lines.length !== expected.length ||
+            result.lines.some((line: unknown, i: number) => line !== expected[i])) throw Error()
         setReport(result)
       }
     } catch {
-      setError(
-        '未検証です。Proof を実行できないか、応答を確認できませんでした。インストールと対応版を確認してください。',
-      )
+      if (current.current === controller) setError(controller.signal.aborted
+        ? '未検証です。Proof の応答が時間内に届きませんでした。'
+        : '未検証です。Proof を実行できないか、応答を確認できませんでした。インストールと対応版を確認してください。')
     } finally {
       clearTimeout(timer)
-      setBusy(false)
+      if (current.current === controller) setBusy(false)
     }
   }
   if (!local)
@@ -341,6 +403,7 @@ export function Proof({ text, go }: { text: string; go: Go }) {
             {comparison.rows.filter((r) => r.status === 'unverified').length} 件が未検証　（Proof{' '}
             {comparison.engineVersion}）
           </p>
+          {exported && <ExportVersion record={exported} result={comparison} />}
           <ComparedRows key={comparison.requestId} rows={comparison.rows} go={go} />
         </div>
       )}
