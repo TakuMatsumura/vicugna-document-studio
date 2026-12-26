@@ -1,0 +1,25 @@
+{
+  "name": "vicugna-document-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && tsc -p packages/editor && node build.mjs",
+    "start": "npm run build && node build.mjs --serve",
+    "test": "npm run build && node --experimental-strip-types --test tests/editor.test.mjs && playwright test studio.spec.ts",
+    "pack:editor": "npm run build && npm pack ./packages/editor --pack-destination dist",
+    "test:proof": "npm run build && playwright test proof-live.spec.ts"
+  },
+  "dependencies": {
+    "fflate": "0.8.4",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}
