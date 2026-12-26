@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -309,6 +311,14 @@ test('原文を表示中でも印刷するのは本文だけ。Word の2様式�
     expect(result.suggestedFilename()).toMatch(/\.docx$/)
     const zip = readFileSync(await result.path())
     expect(zip.toString('ascii', 0, 2)).toBe('PK')
+    const body = strFromU8(unzipSync(zip)['word/document.xml'])
+    expect(body).not.toContain('staff-only')
+    if (layout === '一覧表') {
+      // WordprocessingML では見出しセルの網かけに w:val が必須。
+      const shades = body.match(/<w:shd\b[^>]*>/g) ?? []
+      expect(shades.length).toBeGreaterThan(0)
+      for (const shade of shades) expect(shade).toContain('w:val="clear"')
+    }
   }
   await expect(page.locator('.status')).toHaveText('原稿と一致')
   await expect(page.locator('.source')).toContainText('D-483')
@@ -412,4 +422,63 @@ test('S07-B 人の修正と元案を区別し、別項目への再提案依頼�
   await page.locator('.switch').getByText('差分').click()
   await expect(page.locator('.diff button')).toHaveCount(1)
   expect(downloads).toBe(0)
+})
+
+test('PDF の位置と候補の上限を検証し、ファイル再選択時に絞り込みと根拠を消去する', async ({ page }) => {
+  const reference = '2027年4月12日'
+  const targets = ['EVT-01', 'EVT-02', 'EVT-03'].map((id, i) => ({ id, reference, line: i + 5 }))
+  const text = ['# 研修会', '', '| ID | 登録期限 |', '| --- | --- |',
+    ...targets.map(({ id }) => `| ${id} | ${reference} |`), ''].join('\n')
+  await openFile(page, text)
+  await expect(page.locator('h1')).toHaveText('研修会')
+  let number = 65
+  let count = 2
+  const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
+  await page.route('**/proof/fields', (route) => {
+    const request = route.request()
+    const body = request.postDataBuffer()!
+    const length = Number(request.headers()['x-vicugna-draft-bytes'])
+    const candidates = Array.from({ length: count }, (_, index) => ({
+      value: reference, location: { kind: 'page', number: index + 1, line: 3 },
+    }))
+    return route.fulfill({ json: {
+      requestId: request.headers()['x-vicugna-request'], engineVersion: 'mock',
+      sourceSha256: digest(body.subarray(0, length)), outputSha256: digest(body.subarray(length)),
+      rows: [
+        { ...targets[0], status: 'matches', actual: reference, cell: { kind: 'page', number, line: 1 } },
+        { ...targets[1], status: 'unverified', reason: 'multiple-candidates', candidates },
+        { ...targets[2], status: 'findings', actual: '2027年4月18日', cell: { kind: 'page', number: 2, line: 4 } },
+      ],
+    } })
+  })
+  await click(page, 'Proof で検査')
+  const choose = () => page.locator('dialog input[type=file]').setInputFiles({
+    name: '研修会.pdf', mimeType: 'application/pdf', buffer: Buffer.from('模擬応答用'),
+  })
+  await choose()
+  const rows = page.locator('.proof-row')
+  for (const values of [[65, 2], [64, 33]]) {
+    number = values[0]
+    count = values[1]
+    await click(page, '選んだファイルを照合')
+    await expect(page.getByRole('alert')).toContainText('未検証')
+    await expect(rows).toHaveCount(0)
+  }
+  count = 2
+  await click(page, '選んだファイルを照合')
+  await expect(rows.first().locator('.proof-position')).toHaveText('64 ページ・1 行目')
+  await click(page, '未検証 1')
+  const search = page.getByRole('searchbox', { name: '行IDで検索' })
+  await search.fill('02')
+  await expect(rows.locator('strong')).toHaveText('EVT-02　未検証')
+  await rows.locator('summary').click()
+  await expect(rows.locator('.proof-cell div')).toHaveText(['1 ページ・3 行目', '2 ページ・3 行目'])
+  await choose()
+  await expect(rows).toHaveCount(0)
+  await expect(search).toHaveCount(0)
+  await click(page, '選んだファイルを照合')
+  await expect(rows).toHaveCount(3)
+  await expect(search).toHaveValue('')
+  await expect(button(page, 'すべて 3')).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows.locator('details[open]')).toHaveCount(0)
 })

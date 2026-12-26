@@ -1554,6 +1554,61 @@ dialog p,
   border-radius: 8px;
   padding: 0.7rem 1rem;
 }
+.proof-find {
+  position: sticky;
+  top: 0;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.proof-find [role=group],
+.proof-find label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.proof-find button {
+  flex: 1 0 auto;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+}
+.proof-find button[aria-pressed=true] {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+.proof-find label {
+  margin-top: 8px;
+  color: var(--muted);
+  gap: 12px;
+}
+.proof-find input {
+  font: inherit;
+  color: var(--ink);
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #bacfc5;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.proof-find + .proof-row {
+  margin-top: 0;
+  border-top: 0;
+}
+.proof-find ~ .proof-row :is(summary, button) {
+  scroll-margin-top: 10rem;
+}
+.proof-position {
+  display: inline-block;
+  color: var(--muted);
+  margin-left: 0.8rem;
+  font-size: 0.8rem;
+}
+.proof-row:has(details[open]) .proof-position {
+  display: none;
+}
 .proof-row strong {
   display: block;
   margin-bottom: 0.45rem;

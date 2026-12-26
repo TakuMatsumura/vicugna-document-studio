@@ -100,7 +100,7 @@ function table(rows: string[][]) {
               '<w:tc><w:tcPr><w:tcW w:w="' +
               width +
               '" w:type="dxa"/>' +
-              (i === 0 ? '<w:shd w:fill="E5F2EC"/>' : '') +
+              (i === 0 ? '<w:shd w:val="clear" w:fill="E5F2EC"/>' : '') +
               '</w:tcPr>' +
               paragraph(text, 0, i === 0) +
               '</w:tc>',

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { targets } from './targets.ts'
 
-const engineVersion = process.env.VICUGNA_PROOF_VERSION || '0.2.0.dev3'
+const engineVersion = process.env.VICUGNA_PROOF_VERSION || '0.2.0.dev4'
 const windows = process.platform === 'win32'
 // Windows virtual environments provide python.exe, not python3.exe.
 const python = windows ? 'python.exe' : 'python3'

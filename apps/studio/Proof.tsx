@@ -18,7 +18,20 @@ type Comparison = Identity & { sourceSha256: string; outputSha256: string; rows:
 type Go = (line: number, label?: string) => void
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0
 const reasons: Record<string, string> = {
-  'visual-content': '画像などを含むため、表示内容を確認できません。',
+  'complex-docx': 'Word の変更履歴、フィールド、非表示の内容などを確認してください。',
+  'complex-table': '表のセル内に複数の段落や別の表があり、値を特定できません。',
+  'unsupported-style': 'Word の見出しや文字の書式を確認できません。',
+  'invalid-docx': 'Word 文書の本文や構造を確認できません。',
+  'active-content': 'マクロや外部参照などが含まれているため読み取れません。',
+  'duplicate-archive-member': 'Word 文書に重複する内部ファイルがあります。',
+  'archive-limit': 'Word 文書の展開後のサイズまたは内部ファイル数が上限を超えています。',
+  'extraction-limit': '読み取った文書が大きすぎます。',
+  'candidate-limit': '候補の数または文字数が上限を超えています。',
+  'invalid-document': 'ファイルが壊れているか、選択した形式で読み取れません。',
+  'restricted-pdf': '暗号化やレイヤーのある PDF は照合できません。',
+  'page-limit': 'PDF は 1〜64 ページの範囲で照合してください。',
+  'empty-page': '本文を確認できないページがあります。',
+  'visual-content': '画像や注釈などを含むため、表示内容を確認できません。',
   'field-missing': 'この ID に対応する登録期限が見つかりません。',
   'irregular-table': '表の行と列の対応を特定できません。',
   'ambiguous-column': '見出しが重複しているか、ID を判別できません。',
@@ -36,7 +49,9 @@ const reasons: Record<string, string> = {
 function validateRows(rows: Row[], expected: ReturnType<typeof targets>, format: string) {
   if (!Array.isArray(rows) || !rows.length || rows.length !== expected.length) return false
   function validPosition(pos: Position) {
-    if (format === 'pdf') return pos.kind === 'page' && positive(pos.number) && positive(pos.line)
+    if (format === 'pdf')
+      return pos.kind === 'page' && !('endPage' in pos) &&
+        positive(pos.number) && pos.number <= 64 && positive(pos.line)
     if (pos.kind === 'paragraph') return positive(pos.number)
     return pos.kind === 'cell' && [pos.table, pos.row, pos.column].every(positive)
   }
@@ -49,6 +64,7 @@ function validateRows(rows: Row[], expected: ReturnType<typeof targets>, format:
       return (
         typeof row.reason === 'string' &&
         Array.isArray(row.candidates) &&
+        row.candidates.length <= 32 &&
         row.candidates.every((c) => typeof c.value === 'string' && validPosition(c.location))
       )
     return (
@@ -84,7 +100,10 @@ function Evidence({ row, go }: { row: Row; go: Go }) {
             : 'この資料から該当欄を読み取れません。'}
         </p>
       ) : (
-        <div>出力　　{row.actual}</div>
+        <div>
+          出力　　{row.actual}
+          <span className="proof-position">{position(row.cell)}</span>
+        </div>
       )}
       {candidates.length > 0 && (
         <details>
@@ -101,6 +120,47 @@ function Evidence({ row, go }: { row: Row; go: Go }) {
         原文の {row.line} 行目を確認
       </button>
     </div>
+  )
+}
+
+const filters = {
+  all: 'すべて',
+  findings: '差異',
+  unverified: '未検証',
+  matches: '一致',
+}
+
+function ComparedRows({ rows, go }: { rows: Row[]; go: Go }) {
+  const [status, setStatus] = useState<keyof typeof filters>('all')
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const visible = rows.filter((row) =>
+    (status === 'all' || row.status === status) && row.id.toLowerCase().includes(term),
+  )
+  return (
+    <>
+      {rows.length > 2 && (
+        <div className="proof-find">
+          <div role="group" aria-label="照合結果を絞り込む">
+            {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => {
+              const count = key === 'all' ? rows.length : rows.filter((row) => row.status === key).length
+              return (
+                <button key={key} aria-pressed={status === key} disabled={!count} onClick={() => setStatus(key)}>
+                  {filters[key]} {count}
+                </button>
+              )
+            })}
+          </div>
+          <label>
+            <input type="search" aria-label="行IDで検索" placeholder="行IDで検索" value={query}
+              onChange={(e) => setQuery(e.currentTarget.value)} />
+            <span aria-live="polite">{visible.length} 件を表示</span>
+          </label>
+        </div>
+      )}
+      {!visible.length && <p>条件に合う行がありません。行IDや絞り込み条件を確認してください。</p>}
+      {visible.map((row) => <Evidence row={row} key={row.id} go={go} />)}
+    </>
   )
 }
 
@@ -234,7 +294,7 @@ export function Proof({ text, go }: { text: string; go: Go }) {
             {!comparison && (
               <p>
                 下書きの {rows.length} 行を ID で照合します。Studio の一覧表・行ごとの縦並びが対象です。
-                画像や文字の位置を判別できない PDF は未検証になります。
+                Word で再保存した文書や改ページを含む PDF は、行と値の対応を確認できる範囲で照合します。
               </p>
             )}
             <div className="proof-picker">
@@ -281,9 +341,7 @@ export function Proof({ text, go }: { text: string; go: Go }) {
             {comparison.rows.filter((r) => r.status === 'unverified').length} 件が未検証　（Proof{' '}
             {comparison.engineVersion}）
           </p>
-          {comparison.rows.map((row) => (
-            <Evidence row={row} key={row.id} go={go} />
-          ))}
+          <ComparedRows key={comparison.requestId} rows={comparison.rows} go={go} />
         </div>
       )}
     </>
