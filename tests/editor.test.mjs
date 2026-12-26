@@ -324,3 +324,15 @@ test('S07 不明・重複する提案や誤った選択を拒否し、既存の�
   assert.equal(applied.changed, false)
   assert.equal(applied.choice.at, '2026-05-01T00:00:00Z')
 })
+
+test('Proof の実行先は明示された絶対パスだけを許可する', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const file = new URL('../apps/studio/proof.mjs', import.meta.url).href
+  for (const python of ['', 'python', './python.exe', process.execPath]) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', 'await import(' + JSON.stringify(file) + ')'], {
+      encoding: 'utf8', env: { ...process.env, VICUGNA_PROOF_PYTHON: python },
+    })
+    assert.equal(result.status, python === process.execPath ? 0 : 1, result.stderr)
+    if (result.status) assert.match(result.stderr, /VICUGNA_PROOF_PYTHON/)
+  }
+})

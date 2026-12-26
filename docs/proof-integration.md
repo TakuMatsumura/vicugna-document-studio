@@ -20,6 +20,10 @@ Studio で原稿を開き「Proof で検査」を選ぶ。検査はこの端末�
 - PDF は Chromium の「PDF に保存」で A4・倍率100%・ヘッダーとフッターなしを選ぶ。上限は64ページ。一覧表は罫線と文字の位置からセル内の折り返しをまとめ、改ページ時は同じ列見出しの繰り返しを確認する。縦並びでは、同じ文字ブロック内で続く折り返しや、隣のページに続く同じ ID の項目を照合できる。後者には、項目名と順序が同じで1ページに収まる別の行が必要。根拠には登録期限があるページと抽出行を示す。
 - 表の途中で見出しが変わる、罫線や文字が重なる、値の続きがどの行に属するか判別できない場合は未検証となる。画像や注釈のある PDF、別の印刷ドライバーやフォントによる出力も未検証になることがある。OCR は行わない。
 
+## Editor rc.6 との連携
+
+Editor の Windows 統合版には Studio の共通編集部品と固定版の Proof を同梱する。Studio 単体の開発時には、信頼するホスト側で `VICUGNA_PROOF_PYTHON` に Python の絶対パスを設定すると、原稿と出力の両方の検査で同じ Python の `-m vicugna_proof` を使う。Windows の場合は Editor のインストール先にある `python\python.exe` を指定できる。設定した実行ファイルが使えなくても別の Python を検索しない。文書やブラウザーから実行先は指定できない。
+
 ## 準備と実行
 
 Studio 本体は Proof なしで動作する。実接続には Python 3.10 以上、Proof の CLI と Python パッケージを同じ仮想環境に用意する。以下は Linux と libseccomp.so.2 を使い、Studio と Proof 0.2.0.dev4 を同じ親ディレクトリに配置し、Studio 直下から起動する例。
@@ -29,6 +33,7 @@ export VICUGNA_PROOF_REPO="$(cd ../vicugna-document-proof && pwd)"
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install "$VICUGNA_PROOF_REPO[test]"
+export VICUGNA_PROOF_PYTHON="$PWD/.venv/bin/python"
 vicugna-proof --version
 npm ci
 npm start

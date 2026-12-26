@@ -32,7 +32,8 @@ def inspect(data, path):
     }
     validate_request(request)
     process = subprocess.run(
-        ["vicugna-proof", "check", "--stdin", "--input", f"copy={path}"],
+        [sys.executable, "-I", "-B", "-X", "utf8", "-m", "vicugna_proof",
+         "check", "--stdin", "--input", f"copy={path}"],
         input=json.dumps(request, ensure_ascii=False).encode(), timeout=22 if sys.platform == "win32" else 9,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
     )

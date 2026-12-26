@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { targets } from './targets.ts'
@@ -10,7 +10,11 @@ import { targets } from './targets.ts'
 const engineVersion = process.env.VICUGNA_PROOF_VERSION || '0.2.0.dev4'
 const windows = process.platform === 'win32'
 // Windows virtual environments provide python.exe, not python3.exe.
-const python = windows ? 'python.exe' : 'python3'
+const configured = process.env.VICUGNA_PROOF_PYTHON
+if (configured !== undefined && !isAbsolute(configured))
+  throw new Error('VICUGNA_PROOF_PYTHON は Python 実行ファイルの絶対パスを指定してください。')
+const python = configured ?? (windows ? 'python.exe' : 'python3')
+const flags = ['-I', '-B', '-X', 'utf8']
 
 const rule = { code: 'DOC001', kind: 'missing-marker', literal: '【要記入】' }
 const hash = (data) => createHash('sha256').update(data).digest('hex')
@@ -85,8 +89,8 @@ export function checkResult(request, result, code, expectedVersion) {
 function execute(request) {
   return new Promise((resolve) => {
     const child = execFile(
-      'vicugna-proof',
-      ['check', '--stdin'],
+      configured ?? 'vicugna-proof',
+      configured ? [...flags, '-m', 'vicugna_proof', 'check', '--stdin'] : ['check', '--stdin'],
       { timeout: 8000, maxBuffer: 1024 * 1024, killSignal: 'SIGKILL', windowsHide: true },
       (error, stdout) => {
         const code = error?.code ?? 0
@@ -115,7 +119,7 @@ async function inspectOutput(requestId, text, format, bytes) {
     return await new Promise((resolve) => {
       const child = execFile(
         python,
-        ['-I', '-B', script, path],
+        [...flags, script, path],
         { timeout: windows ? 24000 : 12000, maxBuffer: 1024 * 1024, killSignal: 'SIGKILL', windowsHide: true },
         (error, stdout) => {
           if (error) return resolve(null)
